@@ -267,12 +267,12 @@ function modalFactura(factura) {
 
 async function crearComandaEnSupabase(items, datos) {
   const { cabecera, detalles } = prepararComanda(items, datos);
-  const { data: comanda, error: errorComanda } = await supabase.from('comandas').insert(cabecera).select().single();
+  const { data: comanda, error: errorComanda } = await supabase.from('ml_comandas').insert(cabecera).select().single();
   if (errorComanda) throw errorComanda;
-  const { error: errorDetalle } = await supabase.from('detalle_comanda').insert(detalles.map((d) => ({ ...d, comanda_id: comanda.id })));
+  const { error: errorDetalle } = await supabase.from('ml_detalle_comanda').insert(detalles.map((d) => ({ ...d, comanda_id: comanda.id })));
   if (errorDetalle) throw errorDetalle;
   if (cabecera.mesa_id) {
-    const { error: errorMesa } = await supabase.from('mesas').update({ estado: 'ocupada' }).eq('id', cabecera.mesa_id);
+    const { error: errorMesa } = await supabase.from('ml_mesas').update({ estado: 'ocupada' }).eq('id', cabecera.mesa_id);
     if (errorMesa) throw errorMesa;
   }
   return comanda;
@@ -319,7 +319,7 @@ document.addEventListener('click', async (event) => {
       const mesa = estado.mesas.find((m) => m.id === id);
       const orden = ['disponible', 'ocupada', 'reservada'];
       const siguiente = orden[(orden.indexOf(mesa.estado) + 1) % orden.length];
-      await ejecutar(() => supabase.from('mesas').update({ estado: siguiente }).eq('id', id), `Mesa "${mesa.nombre}" marcada como ${siguiente}.`, 'mesas');
+      await ejecutar(() => supabase.from('ml_mesas').update({ estado: siguiente }).eq('id', id), `Mesa "${mesa.nombre}" marcada como ${siguiente}.`, 'mesas');
     }
     if (action === 'comanda-mesa') {
       const activa = estado.comandas.find((c) => c.mesa_id === id && !['facturada', 'cancelada'].includes(c.estado));
@@ -331,14 +331,14 @@ document.addEventListener('click', async (event) => {
     if (action === 'avanzar-comanda') {
       const comanda = estado.comandas.find((c) => c.id === id);
       const siguiente = siguienteEstadoComanda(comanda?.estado);
-      if (siguiente) await ejecutar(() => supabase.from('comandas').update({ estado: siguiente }).eq('id', id), `Comanda #${comanda.numero} actualizada.`, 'comandas');
+      if (siguiente) await ejecutar(() => supabase.from('ml_comandas').update({ estado: siguiente }).eq('id', id), `Comanda #${comanda.numero} actualizada.`, 'comandas');
     }
     if (action === 'cancelar-comanda') {
       const comanda = estado.comandas.find((c) => c.id === id);
       if (confirm(`¿Cancelar la comanda #${comanda.numero}?`)) {
         await ejecutar(async () => {
-          const res = await supabase.from('comandas').update({ estado: 'cancelada' }).eq('id', id);
-          if (!res.error && comanda.mesa_id) await supabase.from('mesas').update({ estado: 'disponible' }).eq('id', comanda.mesa_id);
+          const res = await supabase.from('ml_comandas').update({ estado: 'cancelada' }).eq('id', id);
+          if (!res.error && comanda.mesa_id) await supabase.from('ml_mesas').update({ estado: 'disponible' }).eq('id', comanda.mesa_id);
           return res;
         }, `Comanda #${comanda.numero} cancelada.`, 'comandas');
       }
@@ -400,19 +400,19 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'eliminar-categoria') {
       const categoria = estado.categorias.find((c) => c.id === id);
-      if (confirm(`¿Eliminar la categoría “${categoria.nombre}”?`)) await ejecutar(() => supabase.from('categorias').delete().eq('id', id), 'Categoría eliminada.', 'categorias');
+      if (confirm(`¿Eliminar la categoría “${categoria.nombre}”?`)) await ejecutar(() => supabase.from('ml_categorias').delete().eq('id', id), 'Categoría eliminada.', 'categorias');
     }
     if (action === 'eliminar-producto') {
       const producto = estado.productos.find((p) => p.id === id);
-      if (confirm(`¿Eliminar el producto “${producto.nombre}”?`)) await ejecutar(() => supabase.from('productos').delete().eq('id', id), 'Producto eliminado.', 'productos');
+      if (confirm(`¿Eliminar el producto “${producto.nombre}”?`)) await ejecutar(() => supabase.from('ml_productos').delete().eq('id', id), 'Producto eliminado.', 'productos');
     }
     if (action === 'eliminar-mesa') {
       const mesa = estado.mesas.find((m) => m.id === id);
-      if (confirm(`¿Eliminar la mesa “${mesa.nombre}”?`)) await ejecutar(() => supabase.from('mesas').delete().eq('id', id), 'Mesa eliminada.', 'mesas');
+      if (confirm(`¿Eliminar la mesa “${mesa.nombre}”?`)) await ejecutar(() => supabase.from('ml_mesas').delete().eq('id', id), 'Mesa eliminada.', 'mesas');
     }
     if (action === 'eliminar-cliente') {
       const cliente = estado.clientes.find((c) => c.id === id);
-      if (confirm(`¿Eliminar al cliente “${cliente.nombre}”?`)) await ejecutar(() => supabase.from('clientes').delete().eq('id', id), 'Cliente eliminado.', 'clientes');
+      if (confirm(`¿Eliminar al cliente “${cliente.nombre}”?`)) await ejecutar(() => supabase.from('ml_clientes').delete().eq('id', id), 'Cliente eliminado.', 'clientes');
     }
   } catch (error) { notificar(errorLegible(error), 'danger'); }
 });
@@ -466,19 +466,19 @@ document.addEventListener('submit', async (event) => {
     }
     if (form.dataset.form === 'categoria') {
       const valores = { nombre: datos.nombre.trim(), descripcion: datos.descripcion.trim() || null };
-      await ejecutar(() => form.dataset.id ? supabase.from('categorias').update(valores).eq('id', form.dataset.id) : supabase.from('categorias').insert(valores), 'Categoría guardada.', 'categorias');
+      await ejecutar(() => form.dataset.id ? supabase.from('ml_categorias').update(valores).eq('id', form.dataset.id) : supabase.from('ml_categorias').insert(valores), 'Categoría guardada.', 'categorias');
     }
     if (form.dataset.form === 'producto') {
       const valores = { nombre: datos.nombre.trim(), sku: datos.sku.trim().toUpperCase(), categoria_id: datos.categoria_id, precio: Number(datos.precio), stock: Number(datos.stock), activo: datos.activo === 'on' };
-      await ejecutar(() => form.dataset.id ? supabase.from('productos').update(valores).eq('id', form.dataset.id) : supabase.from('productos').insert(valores), 'Producto guardado.', 'productos');
+      await ejecutar(() => form.dataset.id ? supabase.from('ml_productos').update(valores).eq('id', form.dataset.id) : supabase.from('ml_productos').insert(valores), 'Producto guardado.', 'productos');
     }
     if (form.dataset.form === 'mesa') {
       const valores = { nombre: datos.nombre.trim(), zona: datos.zona.trim(), capacidad: Number(datos.capacidad), estado: datos.estado, nota: datos.nota.trim() || null };
-      await ejecutar(() => form.dataset.id ? supabase.from('mesas').update(valores).eq('id', form.dataset.id) : supabase.from('mesas').insert(valores), 'Mesa guardada.', 'mesas');
+      await ejecutar(() => form.dataset.id ? supabase.from('ml_mesas').update(valores).eq('id', form.dataset.id) : supabase.from('ml_mesas').insert(valores), 'Mesa guardada.', 'mesas');
     }
     if (form.dataset.form === 'cliente') {
       const valores = { nombre: datos.nombre.trim(), documento: datos.documento.trim(), telefono: datos.telefono.trim() || null, correo: datos.correo.trim() || null, notas: datos.notas.trim() || null };
-      await ejecutar(() => form.dataset.id ? supabase.from('clientes').update(valores).eq('id', form.dataset.id) : supabase.from('clientes').insert(valores), 'Cliente guardado.', 'clientes');
+      await ejecutar(() => form.dataset.id ? supabase.from('ml_clientes').update(valores).eq('id', form.dataset.id) : supabase.from('ml_clientes').insert(valores), 'Cliente guardado.', 'clientes');
     }
     if (form.dataset.form === 'comanda') {
       const items = estado.productos
@@ -499,13 +499,13 @@ document.addEventListener('submit', async (event) => {
     }
     if (form.dataset.form === 'factura') {
       const payload = prepararFactura(estado.carrito, datos);
-      const { data, error } = await supabase.rpc('crear_factura', payload);
+      const { data, error } = await supabase.rpc('ml_crear_factura', payload);
       if (error) throw error;
       if (estado.comandaActivaId) {
-        await supabase.from('comandas').update({ estado: 'facturada', factura_id: data.id }).eq('id', estado.comandaActivaId);
+        await supabase.from('ml_comandas').update({ estado: 'facturada', factura_id: data.id }).eq('id', estado.comandaActivaId);
       }
       if (estado.mesaPosId) {
-        await supabase.from('mesas').update({ estado: 'disponible' }).eq('id', estado.mesaPosId);
+        await supabase.from('ml_mesas').update({ estado: 'disponible' }).eq('id', estado.mesaPosId);
       }
       estado.carrito = [];
       estado.comandaActivaId = null;

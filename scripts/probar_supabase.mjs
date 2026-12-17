@@ -12,9 +12,9 @@ const conLimite = (promesa, nombre) => Promise.race([
 const { data: sesion, error: errorAuth } = await conLimite(supabase.auth.signInWithPassword({ email: PRUEBA_EMAIL, password: PRUEBA_PASSWORD }), 'autenticación');
 if (errorAuth) throw errorAuth;
 const resultados = await conLimite(Promise.all([
-  supabase.from('categorias').select('*'),
-  supabase.from('productos').select('*'),
-  supabase.from('facturas').select('*'),
+  supabase.from('ml_categorias').select('*'),
+  supabase.from('ml_productos').select('*'),
+  supabase.from('ml_facturas').select('*'),
 ]), 'consulta de datos');
 const errores = resultados.map((r) => r.error).filter(Boolean);
 if (errores.length) throw errores[0];

@@ -35,7 +35,7 @@ El repositorio incorpora un pipeline de GitHub Actions que ejecuta pruebas, cobe
 | Autenticación | Supabase Auth | Registro, inicio y cierre de sesión |
 | Persistencia | PostgreSQL de Supabase | Categorías, productos, facturas y detalles |
 | Seguridad de datos | Row Level Security | Aislamiento de registros por `usuario_id` |
-| Transacción | Función RPC `crear_factura` | Factura, detalles e inventario atómicos |
+| Transacción | Función RPC `ml_crear_factura` | Factura, detalles e inventario atómicos |
 | Automatización | GitHub Actions | Calidad, staging y producción |
 | Alojamiento | Vercel | Distribución del paquete Vite |
 
@@ -171,7 +171,7 @@ Después de cambiar variables, vuelva a desplegar para incorporarlas al paquete.
 
 ## Base de datos y seguridad
 
-El esquema crea las tablas `categorias`, `productos`, `facturas`, `detalle_factura`, `mesas`, `clientes`, `comandas` y `detalle_comanda` de forma idempotente (segura para volver a ejecutarse en el SQL Editor). Las políticas RLS exigen que `auth.uid()` coincida con `usuario_id`. La función `crear_factura` valida el usuario autenticado, comprueba productos y existencias, calcula los importes, inserta cabecera y detalles, y descuenta inventario dentro de una única transacción.
+El esquema crea las tablas aisladas `ml_categorias`, `ml_productos`, `ml_facturas`, `ml_detalle_factura`, `ml_mesas`, `ml_clientes`, `ml_comandas` y `ml_detalle_comanda` de forma idempotente (segura para volver a ejecutarse en el SQL Editor sin afectar tablas de otros proyectos). Las políticas RLS exigen que `auth.uid()` coincida con `usuario_id`. La función `ml_crear_factura` valida el usuario autenticado, comprueba productos y existencias, calcula los importes, inserta cabecera y detalles, y descuenta inventario dentro de una única transacción.
 
 Los permisos del rol `authenticated` permiten únicamente las operaciones necesarias sobre el esquema y las tablas; RLS sigue limitando las filas visibles para cada cuenta.
 

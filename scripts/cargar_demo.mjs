@@ -11,9 +11,9 @@ const categorias = [
   { nombre: 'Bebidas', descripcion: 'Bebidas frías y calientes.' },
   { nombre: 'Postres', descripcion: 'Opciones dulces para finalizar.' },
 ];
-const { error: errorCategorias } = await supabase.from('categorias').upsert(categorias.map((c) => ({ ...c, usuario_id })), { onConflict: 'usuario_id,nombre' });
+const { error: errorCategorias } = await supabase.from('ml_categorias').upsert(categorias.map((c) => ({ ...c, usuario_id })), { onConflict: 'usuario_id,nombre' });
 if (errorCategorias) throw errorCategorias;
-const { data: guardadas, error: errorConsulta } = await supabase.from('categorias').select('id,nombre');
+const { data: guardadas, error: errorConsulta } = await supabase.from('ml_categorias').select('id,nombre');
 if (errorConsulta) throw errorConsulta;
 const id = (nombre) => guardadas.find((c) => c.nombre === nombre).id;
 const productos = [
@@ -23,7 +23,7 @@ const productos = [
   { nombre: 'Café americano', sku: 'BEB-002', categoria_id: id('Bebidas'), precio: 5000, stock: 25 },
   { nombre: 'Tres leches', sku: 'POS-001', categoria_id: id('Postres'), precio: 10000, stock: 12 },
 ];
-const { error: errorProductos } = await supabase.from('productos').upsert(productos.map((p) => ({ ...p, usuario_id, activo: true })), { onConflict: 'usuario_id,sku' });
+const { error: errorProductos } = await supabase.from('ml_productos').upsert(productos.map((p) => ({ ...p, usuario_id, activo: true })), { onConflict: 'usuario_id,sku' });
 if (errorProductos) throw errorProductos;
 console.log(JSON.stringify({ categorias: guardadas.length, productos: productos.length, usuario: auth.user.email }));
 await supabase.auth.signOut();

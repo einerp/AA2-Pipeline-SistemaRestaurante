@@ -16,15 +16,20 @@ function tablaFaltante(error) {
 
 export async function cargarDatos() {
   const [categorias, productos, facturas, mesas, clientes, comandas] = await Promise.all([
-    supabase.from('categorias').select('*').order('nombre'),
-    supabase.from('productos').select('*, categorias(nombre)').order('nombre'),
-    supabase.from('facturas').select('*, detalle_factura(*)').order('creado_en', { ascending: false }).limit(100),
-    supabase.from('mesas').select('*').order('nombre'),
-    supabase.from('clientes').select('*').order('nombre'),
-    supabase.from('comandas').select('*, detalle_comanda(*)').order('creado_en', { ascending: false }).limit(100),
+    supabase.from('ml_categorias').select('*').order('nombre'),
+    supabase.from('ml_productos').select('*, categorias:ml_categorias(nombre)').order('nombre'),
+    supabase.from('ml_facturas').select('*, detalle_factura:ml_detalle_factura(*)').order('creado_en', { ascending: false }).limit(100),
+    supabase.from('ml_mesas').select('*').order('nombre'),
+    supabase.from('ml_clientes').select('*').order('nombre'),
+    supabase.from('ml_comandas').select('*, detalle_comanda:ml_detalle_comanda(*)').order('creado_en', { ascending: false }).limit(100),
   ]);
   const errorBase = categorias.error || productos.error || facturas.error;
-  if (errorBase) throw errorBase;
+  if (errorBase) {
+    if (tablaFaltante(errorBase)) {
+      return { categorias: [], productos: [], facturas: [], mesas: [], clientes: [], comandas: [], sqlPendiente: true };
+    }
+    throw errorBase;
+  }
 
   const opcionales = [mesas, clientes, comandas];
   const errorOpcional = opcionales.map((r) => r.error).find((err) => err && !tablaFaltante(err));
