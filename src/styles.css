@@ -245,5 +245,45 @@ h1, h2 { letter-spacing: -0.035em; }
   body * { visibility: hidden !important; }
   #factura-imprimible, #factura-imprimible * { visibility: visible !important; }
   #factura-imprimible { position: absolute; inset: 0; width: 100%; max-width: none; padding: 24px; background: white; color: black; }
+  body.printing-report #reporte-imprimible, body.printing-report #reporte-imprimible * { visibility: visible !important; }
+  body.printing-report #reporte-imprimible { position: absolute; inset: 0; width: 100%; padding: 24px; background: white; color: black; }
   .no-print { display: none !important; }
 }
+
+/* Módulos: Mesas, Comandas y Reportes */
+.mini-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.mini-stat { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.mini-stat span { display: block; color: var(--ink-600); font-size: 0.72rem; font-weight: 700; }
+.mini-stat strong { font-size: 1.35rem; letter-spacing: -0.03em; }
+
+.tables-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.table-card { display: flex; flex-direction: column; gap: 12px; padding: 18px; border: 1px solid var(--line); border-left: 4px solid var(--forest-700); border-radius: var(--radius); background: var(--surface); box-shadow: 0 2px 4px rgb(23 63 53 / 0.03); }
+.table-card.occupied { border-left-color: var(--coral-600); }
+.table-card.reserved { border-left-color: oklch(58% 0.12 240); }
+.table-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.table-card-head small { color: var(--ink-600); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.table-card-head h3 { margin: 2px 0 0; font-size: 1.15rem; font-weight: 800; }
+.table-badge { padding: 4px 10px; border-radius: 20px; background: oklch(93% 0.04 150); color: var(--forest-900); font-size: 0.72rem; font-weight: 800; }
+.table-badge.occupied { background: oklch(94% 0.06 39); color: var(--coral-700); }
+.table-badge.reserved { background: oklch(93% 0.04 240); color: oklch(42% 0.1 240); }
+.table-card-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--ink-600); font-size: 0.78rem; }
+.table-card-meta i { margin-right: 5px; }
+.table-note { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--canvas); color: var(--ink-600); font-size: 0.76rem; }
+.table-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+
+.comandas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
+.comanda-card { display: flex; flex-direction: column; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 2px 6px rgb(23 63 53 / 0.04); }
+.comanda-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.comanda-badge { padding: 4px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 800; white-space: nowrap; background: var(--sage-100); color: var(--forest-900); }
+.comanda-badge.estado-pendiente { background: oklch(94% 0.07 75); color: oklch(42% 0.12 65); }
+.comanda-badge.estado-en_preparacion { background: oklch(94% 0.06 39); color: var(--coral-700); }
+.comanda-badge.estado-listo { background: oklch(92% 0.06 150); color: var(--forest-900); }
+.comanda-badge.estado-entregado { background: oklch(93% 0.04 240); color: oklch(42% 0.1 240); }
+.comanda-badge.estado-cancelada { background: oklch(93% 0.015 160); color: var(--ink-600); }
+.comanda-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; }
+.comanda-items li { display: flex; justify-content: space-between; gap: 8px; }
+.comanda-notes { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--canvas); color: var(--ink-600); font-size: 0.78rem; }
+.comanda-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--line); }
+.comanda-selector { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
+.comanda-selector-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.comanda-selector-row:last-child { border-bottom: 0; }

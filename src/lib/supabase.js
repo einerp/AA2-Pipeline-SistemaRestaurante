@@ -8,13 +8,36 @@ export const supabase = supabaseConfigurado
   ? createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true } })
   : null;
 
+function tablaFaltante(error) {
+  if (!error) return false;
+  const texto = `${error.code || ''} ${error.message || ''}`;
+  return texto.includes('PGRST205') || texto.includes('42P01') || texto.includes('does not exist') || texto.includes('Could not find the table');
+}
+
 export async function cargarDatos() {
-  const [categorias, productos, facturas] = await Promise.all([
+  const [categorias, productos, facturas, mesas, clientes, comandas] = await Promise.all([
     supabase.from('categorias').select('*').order('nombre'),
     supabase.from('productos').select('*, categorias(nombre)').order('nombre'),
     supabase.from('facturas').select('*, detalle_factura(*)').order('creado_en', { ascending: false }).limit(100),
+    supabase.from('mesas').select('*').order('nombre'),
+    supabase.from('clientes').select('*').order('nombre'),
+    supabase.from('comandas').select('*, detalle_comanda(*)').order('creado_en', { ascending: false }).limit(100),
   ]);
-  const error = categorias.error || productos.error || facturas.error;
-  if (error) throw error;
-  return { categorias: categorias.data, productos: productos.data, facturas: facturas.data };
+  const errorBase = categorias.error || productos.error || facturas.error;
+  if (errorBase) throw errorBase;
+
+  const opcionales = [mesas, clientes, comandas];
+  const errorOpcional = opcionales.map((r) => r.error).find((err) => err && !tablaFaltante(err));
+  if (errorOpcional) throw errorOpcional;
+
+  const sqlPendiente = opcionales.some((r) => tablaFaltante(r.error));
+  return {
+    categorias: categorias.data || [],
+    productos: productos.data || [],
+    facturas: facturas.data || [],
+    mesas: mesas.error ? [] : (mesas.data || []),
+    clientes: clientes.error ? [] : (clientes.data || []),
+    comandas: comandas.error ? [] : (comandas.data || []),
+    sqlPendiente,
+  };
 }

@@ -1,0 +1,24 @@
+{
+  "run_id": 45724302402,
+  "commit": "394353b",
+  "evento": "push",
+  "rama": "main",
+  "estado": "completed",
+  "conclusion": "success",
+  "duracion_total_segundos": 45,
+  "trabajos": [
+    {
+      "nombre": "Calidad, pruebas, cobertura y seguridad",
+      "duracion_segundos": 25
+    },
+    {
+      "nombre": "Validar paquete en staging",
+      "duracion_segundos": 13
+    }
+  ],
+  "artefactos": [
+    "aplicacion-compilada",
+    "evidencias-calidad"
+  ],
+  "url": "https://github.com/einerp/AA2-Pipeline-SistemaRestaurante/actions/runs/45724302402"
+}

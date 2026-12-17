@@ -6,6 +6,24 @@ import './styles.css';
 import { Collapse, Modal, Toast } from 'bootstrap';
 import { agregarAlCarrito, calcularTotales, cambiarCantidad, formatoCOP, prepararFactura } from './lib/pos.js';
 import { cargarDatos, supabase, supabaseConfigurado } from './lib/supabase.js';
+import { escapar, fecha } from './lib/format.js';
+import {
+  comandaACarrito,
+  generarCSVFacturas,
+  prepararComanda,
+  resumenMesas,
+  siguienteEstadoComanda,
+} from './lib/restaurante.js';
+import {
+  avisoSqlPendiente,
+  formularioCliente,
+  formularioComanda,
+  formularioMesa,
+  vistaClientes,
+  vistaComandas,
+  vistaMesas,
+  vistaReportes,
+} from './views/modulos.js';
 
 const app = document.querySelector('#app');
 const modalRoot = document.querySelector('#modal-root');
@@ -15,22 +33,31 @@ const estado = {
   categorias: [],
   productos: [],
   facturas: [],
+  mesas: [],
+  clientes: [],
+  comandas: [],
+  sqlPendiente: false,
   carrito: [],
   categoriaPos: 'todas',
   busqueda: '',
+  filtroComanda: 'activas',
+  comandaActivaId: null,
+  mesaPosId: '',
+  clientePos: { nombre: 'Consumidor final', documento: '222222222222' },
   modoAuth: 'login',
 };
 
 const vistas = [
   ['resumen', 'grid-1x2-gap', 'Resumen'],
+  ['mesas', 'grid-3x3-gap', 'Mesas'],
+  ['comandas', 'fire', 'Comandas'],
+  ['pos', 'cart3', 'Punto de venta'],
   ['categorias', 'tags', 'Categorías'],
   ['productos', 'box-seam', 'Productos'],
-  ['pos', 'cart3', 'Punto de venta'],
+  ['clientes', 'people', 'Clientes'],
   ['facturas', 'receipt', 'Facturas'],
+  ['reportes', 'bar-chart-line', 'Reportes'],
 ];
-
-const escapar = (valor = '') => String(valor).replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[c]);
-const fecha = (valor) => new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(valor));
 
 function notificar(mensaje, tipo = 'success') {
   const nodo = document.createElement('div');
@@ -99,8 +126,16 @@ function renderCarga() {
   app.innerHTML = `<main class="min-vh-100 d-flex flex-column align-items-center justify-content-center gap-3"><div class="brand-mark"><i class="bi bi-egg-fried"></i></div><div class="spinner-border text-success" role="status"><span class="visually-hidden">Cargando datos</span></div><p class="text-secondary">Preparando su restaurante…</p></main>`;
 }
 
-function navegacion(movil = false) {
-  return vistas.map(([id, icono, nombre]) => `<button type="button" class="nav-link-app ${estado.vista === id ? 'active' : ''}" data-view="${id}"><i class="bi bi-${icono}"></i><span>${nombre}</span>${id === 'pos' && estado.carrito.length ? `<b class="cart-badge">${estado.carrito.length}</b>` : ''}</button>`).join('');
+function navegacion() {
+  const comandasActivas = estado.comandas.filter((c) => !['facturada', 'cancelada'].includes(c.estado)).length;
+  return vistas.map(([id, icono, nombre]) => {
+    const badge = id === 'pos' && estado.carrito.length
+      ? `<b class="cart-badge">${estado.carrito.length}</b>`
+      : id === 'comandas' && comandasActivas
+        ? `<b class="cart-badge">${comandasActivas}</b>`
+        : '';
+    return `<button type="button" class="nav-link-app ${estado.vista === id ? 'active' : ''}" data-view="${id}"><i class="bi bi-${icono}"></i><span>${nombre}</span>${badge}</button>`;
+  }).join('');
 }
 
 function renderShell() {
@@ -120,7 +155,7 @@ function renderShell() {
         </div>
         <div class="topbar-actions"><span class="status-pill"><i></i>Supabase conectado</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
       </header>
-      <nav id="menu-movil" class="collapse mobile-nav d-lg-none" aria-label="Navegación móvil">${navegacion(true)}</nav>
+      <nav id="menu-movil" class="collapse mobile-nav d-lg-none" aria-label="Navegación móvil">${navegacion()}</nav>
       <main id="contenido" class="content-area"></main>
     </div>
   </div>`;
@@ -135,27 +170,34 @@ function renderVista() {
   const contenedor = document.querySelector('#contenido');
   if (!contenedor) return;
   if (estado.vista === 'resumen') contenedor.innerHTML = vistaResumen();
+  if (estado.vista === 'mesas') contenedor.innerHTML = vistaMesas(estado);
+  if (estado.vista === 'comandas') contenedor.innerHTML = vistaComandas(estado);
   if (estado.vista === 'categorias') contenedor.innerHTML = vistaCategorias();
   if (estado.vista === 'productos') contenedor.innerHTML = vistaProductos();
+  if (estado.vista === 'clientes') contenedor.innerHTML = vistaClientes(estado);
   if (estado.vista === 'pos') contenedor.innerHTML = vistaPOS();
   if (estado.vista === 'facturas') contenedor.innerHTML = vistaFacturas();
+  if (estado.vista === 'reportes') contenedor.innerHTML = vistaReportes(estado);
 }
 
 function vistaResumen() {
   const ventas = estado.facturas.reduce((suma, f) => suma + Number(f.total), 0);
   const unidades = estado.productos.reduce((suma, p) => suma + p.stock, 0);
   const recientes = estado.facturas.slice(0, 5);
+  const mesasInfo = resumenMesas(estado.mesas);
+  const comandasActivas = estado.comandas.filter((c) => !['facturada', 'cancelada'].includes(c.estado)).length;
   return `${encabezadoVista({ titulo: `Hola, ${escapar(estado.usuario.email.split('@')[0])}`, texto: 'Este es el pulso de su restaurante hoy.' }, '<button class="btn btn-primary-brand" data-view="pos"><i class="bi bi-cart-plus"></i>Registrar venta</button>')}
+    ${avisoSqlPendiente(estado.sqlPendiente)}
     <section class="metrics-grid" aria-label="Indicadores principales">
       <article class="metric-card metric-featured"><div class="metric-icon"><i class="bi bi-cash-stack"></i></div><span>Ventas registradas</span><strong>${formatoCOP(ventas)}</strong><small>${estado.facturas.length} facturas emitidas</small></article>
-      <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-box-seam"></i></div><span>Productos activos</span><strong>${estado.productos.filter((p) => p.activo).length}</strong><small>${unidades} unidades disponibles</small></article>
-      <article class="metric-card"><div class="metric-icon soft-blue"><i class="bi bi-tags"></i></div><span>Categorías</span><strong>${estado.categorias.length}</strong><small>Organización del catálogo</small></article>
+      <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-grid-3x3-gap"></i></div><span>Mesas y cocina</span><strong>${mesasInfo.ocupadas} / ${mesasInfo.total}</strong><small>${comandasActivas} comandas activas · ${mesasInfo.disponibles} mesas libres</small></article>
+      <article class="metric-card"><div class="metric-icon soft-blue"><i class="bi bi-box-seam"></i></div><span>Productos activos</span><strong>${estado.productos.filter((p) => p.activo).length}</strong><small>${unidades} und. en ${estado.categorias.length} categorías</small></article>
     </section>
     <section class="dashboard-grid">
       <div class="panel"><div class="panel-heading"><div><h3>Actividad reciente</h3><p>Últimas ventas facturadas</p></div><button class="btn btn-text" data-view="facturas">Ver todas<i class="bi bi-arrow-right"></i></button></div>
       ${recientes.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Factura</th><th>Cliente</th><th>Fecha</th><th class="text-end">Total</th></tr></thead><tbody>${recientes.map((f) => `<tr><td><strong>#${f.numero}</strong></td><td>${escapar(f.cliente_nombre)}</td><td>${fecha(f.creado_en)}</td><td class="text-end amount">${formatoCOP(f.total)}</td></tr>`).join('')}</tbody></table></div>` : estadoVacio('receipt', 'Aún no hay ventas', 'Registre la primera venta desde el punto de venta.', 'pos', 'Abrir POS')}
       </div>
-      <div class="panel quick-panel"><div class="panel-heading"><div><h3>Accesos rápidos</h3><p>Continue su operación</p></div></div><button class="quick-action" data-action="nuevo-producto"><span class="quick-icon"><i class="bi bi-box-seam"></i></span><span><strong>Agregar producto</strong><small>Cree un plato y defina su precio</small></span><i class="bi bi-chevron-right"></i></button><button class="quick-action" data-action="nueva-categoria"><span class="quick-icon"><i class="bi bi-tag"></i></span><span><strong>Crear categoría</strong><small>Organice su oferta gastronómica</small></span><i class="bi bi-chevron-right"></i></button><button class="quick-action" data-view="pos"><span class="quick-icon"><i class="bi bi-receipt"></i></span><span><strong>Facturar una venta</strong><small>Calcule totales y descargue inventario</small></span><i class="bi bi-chevron-right"></i></button></div>
+      <div class="panel quick-panel"><div class="panel-heading"><div><h3>Accesos rápidos</h3><p>Opere todos los módulos</p></div></div><button class="quick-action" data-view="mesas"><span class="quick-icon"><i class="bi bi-grid-3x3-gap"></i></span><span><strong>Gestionar mesas</strong><small>Controle salón, terraza y ocupación</small></span><i class="bi bi-chevron-right"></i></button><button class="quick-action" data-view="comandas"><span class="quick-icon"><i class="bi bi-fire"></i></span><span><strong>Tablero de comandas</strong><small>Envíe pedidos a cocina y cobre en caja</small></span><i class="bi bi-chevron-right"></i></button><button class="quick-action" data-action="nuevo-producto"><span class="quick-icon"><i class="bi bi-box-seam"></i></span><span><strong>Agregar producto</strong><small>Cree un plato y defina su precio</small></span><i class="bi bi-chevron-right"></i></button><button class="quick-action" data-view="reportes"><span class="quick-icon"><i class="bi bi-bar-chart-line"></i></span><span><strong>Ver cierre y reportes</strong><small>Top platos, stock bajo y exportación CSV</small></span><i class="bi bi-chevron-right"></i></button></div>
     </section>`;
 }
 
@@ -176,14 +218,24 @@ function vistaProductos() {
 function vistaPOS() {
   const productos = estado.productos.filter((p) => p.activo && (estado.categoriaPos === 'todas' || p.categoria_id === estado.categoriaPos) && p.nombre.toLowerCase().includes(estado.busqueda.toLowerCase()));
   const totales = calcularTotales(estado.carrito);
-  return `${encabezadoVista({ titulo: 'Nueva venta', texto: 'Seleccione productos, confirme el cliente y emita la factura.' })}
+  return `${encabezadoVista({ titulo: 'Nueva venta', texto: 'Seleccione productos, asigne mesa o cliente y emita la factura o comanda.' })}
+    ${estado.comandaActivaId ? `<div class="alert alert-info d-flex align-items-center justify-content-between gap-2 mb-3"><span><i class="bi bi-fire me-2"></i>Cobrando comanda cargada en el carrito.</span><button type="button" class="btn btn-sm btn-outline-secondary" data-action="limpiar-pos">Desvincular</button></div>` : ''}
     <div class="pos-layout"><section class="pos-catalog"><div class="pos-tools"><div class="search-box"><i class="bi bi-search"></i><input type="search" class="form-control" id="buscar-producto" value="${escapar(estado.busqueda)}" placeholder="Buscar producto…" aria-label="Buscar producto"></div></div>
       <div class="category-filters" aria-label="Filtrar por categoría"><button class="filter-chip ${estado.categoriaPos === 'todas' ? 'active' : ''}" data-action="filtrar-categoria" data-id="todas">Todos</button>${estado.categorias.map((c) => `<button class="filter-chip ${estado.categoriaPos === c.id ? 'active' : ''}" data-action="filtrar-categoria" data-id="${c.id}">${escapar(c.nombre)}</button>`).join('')}</div>
       ${productos.length ? `<div class="product-grid">${productos.map((p) => `<button class="product-card" data-action="agregar-producto" data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}><span class="product-letter">${escapar(p.nombre.charAt(0).toUpperCase())}</span><span class="product-info"><small>${escapar(p.categorias?.nombre || 'General')}</small><strong>${escapar(p.nombre)}</strong><b>${formatoCOP(p.precio)}</b><em class="${p.stock < 5 ? 'text-danger' : ''}">${p.stock ? `${p.stock} disponibles` : 'Agotado'}</em></span><span class="add-circle"><i class="bi bi-plus-lg"></i></span></button>`).join('')}</div>` : estadoVacio('search', 'No encontramos productos', 'Cambie el filtro o agregue productos activos al catálogo.', 'productos', 'Ir a productos')}
     </section><aside class="cart-panel"><div class="cart-heading"><div><h3>Pedido actual</h3><p>${estado.carrito.reduce((n, i) => n + i.cantidad, 0)} artículos</p></div><i class="bi bi-receipt"></i></div>
       <div class="cart-items">${estado.carrito.length ? estado.carrito.map((item) => `<div class="cart-item"><div class="cart-item-top"><strong>${escapar(item.nombre)}</strong><button data-action="quitar-item" data-id="${item.producto_id}" aria-label="Quitar ${escapar(item.nombre)}"><i class="bi bi-x-lg"></i></button></div><small>${formatoCOP(item.precio)} c/u</small><div class="cart-item-bottom"><div class="quantity-control"><button data-action="cantidad" data-id="${item.producto_id}" data-delta="-1" aria-label="Disminuir cantidad"><i class="bi bi-dash"></i></button><span>${item.cantidad}</span><button data-action="cantidad" data-id="${item.producto_id}" data-delta="1" aria-label="Aumentar cantidad"><i class="bi bi-plus"></i></button></div><strong>${formatoCOP(item.precio * item.cantidad)}</strong></div></div>`).join('') : '<div class="cart-empty"><i class="bi bi-basket2"></i><p>Su pedido está vacío</p><small>Toque un producto para agregarlo.</small></div>'}</div>
       <div class="cart-totals"><div><span>Subtotal</span><strong>${formatoCOP(totales.subtotal)}</strong></div><div><span>IVA académico (8 %)</span><strong>${formatoCOP(totales.impuesto)}</strong></div><div class="total-row"><span>Total</span><strong>${formatoCOP(totales.total)}</strong></div></div>
-      <form data-form="factura" class="checkout-form" novalidate><div class="mb-2"><label for="cliente-nombre" class="form-label">Cliente</label><input class="form-control" id="cliente-nombre" name="nombre" value="Consumidor final" minlength="2" required></div><div class="mb-3"><label for="cliente-documento" class="form-label">Documento</label><input class="form-control" id="cliente-documento" name="documento" value="222222222222" required></div><button class="btn btn-primary-brand w-100" type="submit" ${estado.carrito.length ? '' : 'disabled'}><i class="bi bi-check2-circle"></i>Facturar ${formatoCOP(totales.total)}</button></form>
+      <form data-form="factura" class="checkout-form" novalidate>
+        ${estado.mesas.length ? `<div class="mb-2"><label for="select-mesa-pos" class="form-label">Mesa (opcional)</label><select class="form-select" id="select-mesa-pos" name="mesa_id"><option value="">Para llevar / Sin mesa</option>${estado.mesas.map((m) => `<option value="${m.id}" ${estado.mesaPosId === m.id ? 'selected' : ''}>${escapar(m.nombre)} · ${escapar(m.estado)}</option>`).join('')}</select></div>` : ''}
+        ${estado.clientes.length ? `<div class="mb-2"><label for="select-cliente-pos" class="form-label">Cliente guardado</label><select class="form-select" id="select-cliente-pos"><option value="">Ingresar manualmente</option>${estado.clientes.map((c) => `<option value="${c.id}">${escapar(c.nombre)} (${escapar(c.documento)})</option>`).join('')}</select></div>` : ''}
+        <div class="mb-2"><label for="cliente-nombre" class="form-label">Cliente</label><input class="form-control" id="cliente-nombre" name="nombre" value="${escapar(estado.clientePos.nombre)}" minlength="2" required></div>
+        <div class="mb-3"><label for="cliente-documento" class="form-label">Documento</label><input class="form-control" id="cliente-documento" name="documento" value="${escapar(estado.clientePos.documento)}" required></div>
+        <div class="d-grid gap-2">
+          <button class="btn btn-primary-brand w-100" type="submit" ${estado.carrito.length ? '' : 'disabled'}><i class="bi bi-check2-circle"></i>Facturar ${formatoCOP(totales.total)}</button>
+          ${!estado.sqlPendiente && !estado.comandaActivaId ? `<button class="btn btn-outline-brand w-100" type="button" data-action="enviar-pos-comanda" ${estado.carrito.length ? '' : 'disabled'}><i class="bi bi-fire"></i>Enviar a comanda</button>` : ''}
+        </div>
+      </form>
     </aside></div>`;
 }
 
@@ -211,6 +263,19 @@ function modalProducto(producto = {}) {
 
 function modalFactura(factura) {
   abrirModal(`Factura #${factura.numero}`, `<div id="factura-imprimible" class="receipt"><div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>Comprobante académico de venta</p></div><div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div><p><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}</p><table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table><div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span><span>IVA académico: ${formatoCOP(factura.impuesto)}</span><strong>Total: ${formatoCOP(factura.total)}</strong></div><p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p></div><div class="d-flex justify-content-end gap-2 mt-4 no-print"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button><button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button></div>`, true);
+}
+
+async function crearComandaEnSupabase(items, datos) {
+  const { cabecera, detalles } = prepararComanda(items, datos);
+  const { data: comanda, error: errorComanda } = await supabase.from('comandas').insert(cabecera).select().single();
+  if (errorComanda) throw errorComanda;
+  const { error: errorDetalle } = await supabase.from('detalle_comanda').insert(detalles.map((d) => ({ ...d, comanda_id: comanda.id })));
+  if (errorDetalle) throw errorDetalle;
+  if (cabecera.mesa_id) {
+    const { error: errorMesa } = await supabase.from('mesas').update({ estado: 'ocupada' }).eq('id', cabecera.mesa_id);
+    if (errorMesa) throw errorMesa;
+  }
+  return comanda;
 }
 
 async function refrescar(vista = estado.vista) {
@@ -243,17 +308,96 @@ document.addEventListener('click', async (event) => {
   try {
     if (action === 'cambiar-auth') { estado.modoAuth = estado.modoAuth === 'login' ? 'registro' : 'login'; renderAuth(); }
     if (action === 'ver-clave') { const input = document.querySelector('#password'); input.type = input.type === 'password' ? 'text' : 'password'; boton.innerHTML = `<i class="bi bi-${input.type === 'password' ? 'eye' : 'eye-slash'}"></i>`; }
-    if (action === 'logout') { await supabase.auth.signOut(); Object.assign(estado, { usuario: null, carrito: [] }); renderAuth(); }
+    if (action === 'logout') { await supabase.auth.signOut(); Object.assign(estado, { usuario: null, carrito: [], comandaActivaId: null, mesaPosId: '' }); renderAuth(); }
     if (action === 'nueva-categoria') modalCategoria();
     if (action === 'editar-categoria') modalCategoria(estado.categorias.find((c) => c.id === id));
     if (action === 'nuevo-producto') modalProducto();
     if (action === 'editar-producto') modalProducto(estado.productos.find((p) => p.id === id));
+    if (action === 'nueva-mesa') abrirModal('Nueva mesa', formularioMesa());
+    if (action === 'editar-mesa') abrirModal('Editar mesa', formularioMesa(estado.mesas.find((m) => m.id === id)));
+    if (action === 'rotar-estado-mesa') {
+      const mesa = estado.mesas.find((m) => m.id === id);
+      const orden = ['disponible', 'ocupada', 'reservada'];
+      const siguiente = orden[(orden.indexOf(mesa.estado) + 1) % orden.length];
+      await ejecutar(() => supabase.from('mesas').update({ estado: siguiente }).eq('id', id), `Mesa "${mesa.nombre}" marcada como ${siguiente}.`, 'mesas');
+    }
+    if (action === 'comanda-mesa') {
+      const activa = estado.comandas.find((c) => c.mesa_id === id && !['facturada', 'cancelada'].includes(c.estado));
+      if (activa) { estado.filtroComanda = 'activas'; estado.vista = 'comandas'; renderShell(); return; }
+      abrirModal('Nueva comanda en mesa', formularioComanda(estado, id), true);
+    }
+    if (action === 'nueva-comanda') abrirModal('Nueva comanda', formularioComanda(estado), true);
+    if (action === 'filtrar-comanda') { estado.filtroComanda = id; renderVista(); }
+    if (action === 'avanzar-comanda') {
+      const comanda = estado.comandas.find((c) => c.id === id);
+      const siguiente = siguienteEstadoComanda(comanda?.estado);
+      if (siguiente) await ejecutar(() => supabase.from('comandas').update({ estado: siguiente }).eq('id', id), `Comanda #${comanda.numero} actualizada.`, 'comandas');
+    }
+    if (action === 'cancelar-comanda') {
+      const comanda = estado.comandas.find((c) => c.id === id);
+      if (confirm(`¿Cancelar la comanda #${comanda.numero}?`)) {
+        await ejecutar(async () => {
+          const res = await supabase.from('comandas').update({ estado: 'cancelada' }).eq('id', id);
+          if (!res.error && comanda.mesa_id) await supabase.from('mesas').update({ estado: 'disponible' }).eq('id', comanda.mesa_id);
+          return res;
+        }, `Comanda #${comanda.numero} cancelada.`, 'comandas');
+      }
+    }
+    if (action === 'facturar-comanda') {
+      const comanda = estado.comandas.find((c) => c.id === id);
+      estado.carrito = comandaACarrito(comanda, estado.productos);
+      estado.comandaActivaId = comanda.id;
+      estado.mesaPosId = comanda.mesa_id || '';
+      estado.clientePos = { nombre: comanda.cliente_nombre || 'Consumidor final', documento: comanda.cliente_documento || '222222222222' };
+      estado.vista = 'pos';
+      renderShell();
+      notificar(`Comanda #${comanda.numero} cargada en el punto de venta.`, 'info');
+    }
+    if (action === 'limpiar-pos') { estado.comandaActivaId = null; renderVista(); }
+    if (action === 'nuevo-cliente') abrirModal('Nuevo cliente', formularioCliente());
+    if (action === 'editar-cliente') abrirModal('Editar cliente', formularioCliente(estado.clientes.find((c) => c.id === id)));
+    if (action === 'cliente-a-pos') {
+      const cliente = estado.clientes.find((c) => c.id === id);
+      estado.clientePos = { nombre: cliente.nombre, documento: cliente.documento };
+      estado.vista = 'pos';
+      renderShell();
+      notificar(`Cliente "${cliente.nombre}" seleccionado para el POS.`, 'info');
+    }
     if (action === 'filtrar-categoria') { estado.categoriaPos = id; renderVista(); }
     if (action === 'agregar-producto') { estado.carrito = agregarAlCarrito(estado.carrito, estado.productos.find((p) => p.id === id)); renderShell(); }
     if (action === 'cantidad') { estado.carrito = cambiarCantidad(estado.carrito, id, Number(boton.dataset.delta)); renderShell(); }
     if (action === 'quitar-item') { estado.carrito = estado.carrito.filter((i) => i.producto_id !== id); renderShell(); }
+    if (action === 'enviar-pos-comanda') {
+      const mesa = estado.mesas.find((m) => m.id === estado.mesaPosId);
+      const comanda = await crearComandaEnSupabase(estado.carrito, {
+        mesa_id: estado.mesaPosId || null,
+        mesa_nombre: mesa?.nombre || 'Para llevar',
+        cliente_nombre: estado.clientePos.nombre,
+        cliente_documento: estado.clientePos.documento,
+      });
+      estado.carrito = [];
+      estado.mesaPosId = '';
+      await refrescar('comandas');
+      notificar(`Comanda #${comanda.numero} enviada a cocina.`);
+    }
     if (action === 'ver-factura') modalFactura(estado.facturas.find((f) => f.id === id));
     if (action === 'imprimir') window.print();
+    if (action === 'imprimir-reporte') {
+      document.body.classList.add('printing-report');
+      window.addEventListener('afterprint', () => document.body.classList.remove('printing-report'), { once: true });
+      window.print();
+    }
+    if (action === 'exportar-csv') {
+      const csv = generarCSVFacturas(estado.facturas);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `mesa-lista-ventas-${new Date().toISOString().slice(0, 10)}.csv`;
+      enlace.click();
+      URL.revokeObjectURL(url);
+      notificar('Reporte CSV descargado.');
+    }
     if (action === 'eliminar-categoria') {
       const categoria = estado.categorias.find((c) => c.id === id);
       if (confirm(`¿Eliminar la categoría “${categoria.nombre}”?`)) await ejecutar(() => supabase.from('categorias').delete().eq('id', id), 'Categoría eliminada.', 'categorias');
@@ -261,6 +405,14 @@ document.addEventListener('click', async (event) => {
     if (action === 'eliminar-producto') {
       const producto = estado.productos.find((p) => p.id === id);
       if (confirm(`¿Eliminar el producto “${producto.nombre}”?`)) await ejecutar(() => supabase.from('productos').delete().eq('id', id), 'Producto eliminado.', 'productos');
+    }
+    if (action === 'eliminar-mesa') {
+      const mesa = estado.mesas.find((m) => m.id === id);
+      if (confirm(`¿Eliminar la mesa “${mesa.nombre}”?`)) await ejecutar(() => supabase.from('mesas').delete().eq('id', id), 'Mesa eliminada.', 'mesas');
+    }
+    if (action === 'eliminar-cliente') {
+      const cliente = estado.clientes.find((c) => c.id === id);
+      if (confirm(`¿Eliminar al cliente “${cliente.nombre}”?`)) await ejecutar(() => supabase.from('clientes').delete().eq('id', id), 'Cliente eliminado.', 'clientes');
     }
   } catch (error) { notificar(errorLegible(error), 'danger'); }
 });
@@ -273,6 +425,22 @@ document.addEventListener('input', (event) => {
     const input = document.querySelector('#buscar-producto');
     input.focus();
     input.setSelectionRange(posicion, posicion);
+  }
+  if (event.target.id === 'cliente-nombre') estado.clientePos.nombre = event.target.value;
+  if (event.target.id === 'cliente-documento') estado.clientePos.documento = event.target.value;
+});
+
+document.addEventListener('change', (event) => {
+  if (event.target.id === 'select-mesa-pos') estado.mesaPosId = event.target.value;
+  if (event.target.id === 'select-cliente-pos') {
+    const cliente = estado.clientes.find((c) => c.id === event.target.value);
+    if (cliente) {
+      estado.clientePos = { nombre: cliente.nombre, documento: cliente.documento };
+      const nombreInput = document.querySelector('#cliente-nombre');
+      const docInput = document.querySelector('#cliente-documento');
+      if (nombreInput) nombreInput.value = cliente.nombre;
+      if (docInput) docInput.value = cliente.documento;
+    }
   }
 });
 
@@ -304,11 +472,45 @@ document.addEventListener('submit', async (event) => {
       const valores = { nombre: datos.nombre.trim(), sku: datos.sku.trim().toUpperCase(), categoria_id: datos.categoria_id, precio: Number(datos.precio), stock: Number(datos.stock), activo: datos.activo === 'on' };
       await ejecutar(() => form.dataset.id ? supabase.from('productos').update(valores).eq('id', form.dataset.id) : supabase.from('productos').insert(valores), 'Producto guardado.', 'productos');
     }
+    if (form.dataset.form === 'mesa') {
+      const valores = { nombre: datos.nombre.trim(), zona: datos.zona.trim(), capacidad: Number(datos.capacidad), estado: datos.estado, nota: datos.nota.trim() || null };
+      await ejecutar(() => form.dataset.id ? supabase.from('mesas').update(valores).eq('id', form.dataset.id) : supabase.from('mesas').insert(valores), 'Mesa guardada.', 'mesas');
+    }
+    if (form.dataset.form === 'cliente') {
+      const valores = { nombre: datos.nombre.trim(), documento: datos.documento.trim(), telefono: datos.telefono.trim() || null, correo: datos.correo.trim() || null, notas: datos.notas.trim() || null };
+      await ejecutar(() => form.dataset.id ? supabase.from('clientes').update(valores).eq('id', form.dataset.id) : supabase.from('clientes').insert(valores), 'Cliente guardado.', 'clientes');
+    }
+    if (form.dataset.form === 'comanda') {
+      const items = estado.productos
+        .filter((p) => Number(datos[`qty_${p.id}`]) > 0)
+        .map((p) => ({ producto_id: p.id, nombre: p.nombre, precio: p.precio, cantidad: Number(datos[`qty_${p.id}`]), stock: p.stock }));
+      const mesa = estado.mesas.find((m) => m.id === datos.mesa_id);
+      const cliente = estado.clientes.find((c) => c.id === datos.cliente_id);
+      const comanda = await crearComandaEnSupabase(items, {
+        mesa_id: mesa?.id || null,
+        mesa_nombre: mesa?.nombre || 'Para llevar',
+        cliente_nombre: cliente?.nombre || 'Consumidor final',
+        cliente_documento: cliente?.documento || '222222222222',
+        notas: datos.notas,
+      });
+      Modal.getInstance(document.querySelector('#modal-app'))?.hide();
+      await refrescar('comandas');
+      notificar(`Comanda #${comanda.numero} creada y enviada a cocina.`);
+    }
     if (form.dataset.form === 'factura') {
       const payload = prepararFactura(estado.carrito, datos);
       const { data, error } = await supabase.rpc('crear_factura', payload);
       if (error) throw error;
+      if (estado.comandaActivaId) {
+        await supabase.from('comandas').update({ estado: 'facturada', factura_id: data.id }).eq('id', estado.comandaActivaId);
+      }
+      if (estado.mesaPosId) {
+        await supabase.from('mesas').update({ estado: 'disponible' }).eq('id', estado.mesaPosId);
+      }
       estado.carrito = [];
+      estado.comandaActivaId = null;
+      estado.mesaPosId = '';
+      estado.clientePos = { nombre: 'Consumidor final', documento: '222222222222' };
       await refrescar('facturas');
       notificar(`Factura #${data.numero} creada e inventario actualizado.`);
       const factura = estado.facturas.find((f) => f.id === data.id);

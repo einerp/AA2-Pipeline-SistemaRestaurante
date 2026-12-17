@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from PIL import Image as PILImage
 from reportlab.graphics.shapes import Drawing, Line, Polygon, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
@@ -13,6 +14,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     HRFlowable,
+    Image,
     PageBreak,
     Paragraph,
     Preformatted,
@@ -23,12 +25,14 @@ from reportlab.platypus import (
 )
 
 ROOT = Path(__file__).resolve().parent
-EVIDENCIAS = ROOT / "artifacts" / "evidencias"
+DOCS = ROOT / "docs" / "evidencias"
 SALIDA = ROOT / "AA2_Pipeline_SistemaRestaurante.pdf"
-staging = json.loads((EVIDENCIAS / "staging.json").read_text(encoding="utf-8"))
-resumen = json.loads((EVIDENCIAS / "pipeline_resumen.json").read_text(encoding="utf-8"))
-assert resumen["resultado"] == "EXITOSO"
-assert staging["resultado"] == "APROBADO"
+acciones = json.loads((DOCS / "github-actions.json").read_text(encoding="utf-8"))
+factura = json.loads((DOCS / "prueba-factura.json").read_text(encoding="utf-8"))
+vercel_path = DOCS / "vercel.json"
+vercel = json.loads(vercel_path.read_text(encoding="utf-8")) if vercel_path.exists() else None
+assert acciones["conclusion"] == "success"
+assert factura["total"] == 44280
 
 FUENTES = ROOT / "fuentes"
 pdfmetrics.registerFont(TTFont("Arial", str(FUENTES / "arial.ttf")))
@@ -41,11 +45,8 @@ pdfmetrics.registerFontFamily(
 )
 
 NEGRO = colors.black
-AZUL = NEGRO
-GRIS = NEGRO
-CLARO = colors.white
 TEXTO = NEGRO
-
+CLARO = colors.white
 styles = getSampleStyleSheet()
 body = ParagraphStyle(
     "Cuerpo", parent=styles["BodyText"], fontName="Arial", fontSize=11,
@@ -56,15 +57,15 @@ small = ParagraphStyle(
 )
 caption = ParagraphStyle(
     "Caption", parent=small, fontName="Arial-Italic", alignment=TA_LEFT,
-    textColor=GRIS, spaceBefore=4, spaceAfter=7,
+    textColor=NEGRO, spaceBefore=4, spaceAfter=7,
 )
 h1 = ParagraphStyle(
     "Titulo", parent=styles["Heading1"], fontName="Arial-Bold", fontSize=14,
-    leading=18, textColor=AZUL, spaceAfter=8, keepWithNext=True,
+    leading=18, textColor=NEGRO, spaceAfter=8, keepWithNext=True,
 )
 h2 = ParagraphStyle(
     "Subtitulo", parent=styles["Heading2"], fontName="Arial-Bold", fontSize=11,
-    leading=15, textColor=AZUL, spaceBefore=5, spaceAfter=5, keepWithNext=True,
+    leading=15, textColor=NEGRO, spaceBefore=5, spaceAfter=5, keepWithNext=True,
 )
 code_style = ParagraphStyle(
     "Codigo", fontName="Arial", fontSize=7.5, leading=9.4, textColor=TEXTO,
@@ -74,7 +75,6 @@ ref_style = ParagraphStyle(
     "Referencia", parent=body, leftIndent=1.27 * cm, firstLineIndent=-1.27 * cm,
     leading=22, spaceAfter=8,
 )
-
 story = []
 
 
@@ -99,9 +99,7 @@ def codigo(texto: str):
 
 
 def tabla(datos, anchos, estilo=small):
-    convertido = []
-    for fila in datos:
-        convertido.append([Paragraph(str(celda), estilo) for celda in fila])
+    convertido = [[Paragraph(str(celda), estilo) for celda in fila] for fila in datos]
     factor = min(1.0, (15.9 * cm) / sum(anchos))
     anchos = [ancho * factor for ancho in anchos]
     t = Table(convertido, colWidths=anchos, repeatRows=1, hAlign="LEFT")
@@ -120,43 +118,51 @@ def tabla(datos, anchos, estilo=small):
     story.append(Spacer(1, 7))
 
 
+def imagen(nombre: str, ancho=15.4 * cm, alto_max=9.2 * cm):
+    ruta = DOCS / nombre
+    with PILImage.open(ruta) as im:
+        w, h = im.size
+    escala = min(ancho / w, alto_max / h)
+    story.append(Image(str(ruta), width=w * escala, height=h * escala))
+
+
 def diagrama_pipeline():
     d = Drawing(470, 245)
     etiquetas = [
         ("1. Commit / PR", "Git + GitHub"),
-        ("2. Build", "compileall"),
-        ("3. Calidad", "Ruff"),
-        ("4. Pruebas", "Pytest + cobertura"),
-        ("5. Seguridad", "Bandit + pip-audit"),
-        ("6. Paquete", "Wheel + Docker"),
-        ("7. Staging", "Contenedor / API"),
-        ("8. Validación", "Smoke + carga"),
+        ("2. Dependencias", "npm ci"),
+        ("3. Pruebas", "Node test"),
+        ("4. Calidad", "Cobertura + audit"),
+        ("5. Build", "Vite / dist"),
+        ("6. Staging", "HTTP 200"),
+        ("7. Integración", "GitHub–Vercel"),
+        ("8. Producción", "Vercel Ready"),
     ]
     posiciones = [(5, 165), (123, 165), (241, 165), (359, 165),
                   (359, 55), (241, 55), (123, 55), (5, 55)]
     for i, ((titulo_caja, detalle), (x, y)) in enumerate(zip(etiquetas, posiciones)):
-        d.add(Rect(x, y, 105, 52, fillColor=CLARO, strokeColor=AZUL, strokeWidth=1.2))
+        d.add(Rect(x, y, 105, 52, fillColor=CLARO, strokeColor=NEGRO, strokeWidth=1.2))
         d.add(String(x + 52.5, y + 31, titulo_caja, fontName="Arial-Bold",
-                     fontSize=8.5, fillColor=AZUL, textAnchor="middle"))
+                     fontSize=8.5, fillColor=NEGRO, textAnchor="middle"))
         d.add(String(x + 52.5, y + 15, detalle, fontName="Arial",
                      fontSize=7.5, fillColor=TEXTO, textAnchor="middle"))
         if i < 3:
             nx, ny = posiciones[i + 1]
-            d.add(Line(x + 105, y + 26, nx - 5, ny + 26, strokeColor=AZUL))
+            d.add(Line(x + 105, y + 26, nx - 5, ny + 26, strokeColor=NEGRO))
             d.add(Polygon([nx - 5, ny + 26, nx - 12, ny + 30, nx - 12, ny + 22],
-                          fillColor=AZUL, strokeColor=AZUL))
-    d.add(Line(464, 165, 464, 112, strokeColor=AZUL))
-    d.add(Polygon([464, 107, 460, 115, 468, 115], fillColor=AZUL, strokeColor=AZUL))
+                          fillColor=NEGRO, strokeColor=NEGRO))
+    d.add(Line(464, 165, 464, 112, strokeColor=NEGRO))
+    d.add(Polygon([464, 107, 460, 115, 468, 115], fillColor=NEGRO, strokeColor=NEGRO))
     for i in range(4, 7):
         x, y = posiciones[i]
         nx, ny = posiciones[i + 1]
-        d.add(Line(x, y + 26, nx + 110, ny + 26, strokeColor=AZUL))
+        d.add(Line(x, y + 26, nx + 110, ny + 26, strokeColor=NEGRO))
         d.add(Polygon([nx + 110, ny + 26, nx + 117, ny + 30, nx + 117, ny + 22],
-                      fillColor=AZUL, strokeColor=AZUL))
-    d.add(String(235, 232, "Cada etapa exitosa habilita la siguiente; un fallo detiene el flujo",
-                 fontName="Arial-Bold", fontSize=9, fillColor=AZUL, textAnchor="middle"))
-    d.add(String(235, 20, "Artefactos y reportes quedan disponibles para trazabilidad",
-                 fontName="Arial-Italic", fontSize=8, fillColor=GRIS, textAnchor="middle"))
+                      fillColor=NEGRO, strokeColor=NEGRO))
+    d.add(String(235, 232, "Las puertas de calidad preceden la entrega continua",
+                 fontName="Arial-Bold", fontSize=9, fillColor=NEGRO, textAnchor="middle"))
+    d.add(String(235, 20, "El commit y los artefactos conservan la trazabilidad",
+                 fontName="Arial-Italic", fontSize=8, fillColor=NEGRO, textAnchor="middle"))
     d.scale(0.95, 0.95)
     d.width = 446.5
     d.height = 232.75
@@ -167,18 +173,18 @@ def diagrama_pipeline():
 story.append(Spacer(1, 2.2 * cm))
 p("CORPORACIÓN UNIVERSITARIA TECNOLÓGICA DEL ORIENTE", ParagraphStyle(
     "Institucion", parent=body, fontName="Arial-Bold", fontSize=12,
-    alignment=TA_CENTER, leading=16, textColor=AZUL))
+    alignment=TA_CENTER, leading=16, textColor=NEGRO))
 story.append(Spacer(1, 1.2 * cm))
-story.append(HRFlowable(width="70%", thickness=1.5, color=AZUL))
+story.append(HRFlowable(width="70%", thickness=1.5, color=NEGRO))
 story.append(Spacer(1, 0.8 * cm))
 p("AA2 — PROYECTO INTEGRADOR", ParagraphStyle(
     "PortadaTitulo", parent=body, fontName="Arial-Bold", fontSize=22,
-    leading=28, alignment=TA_CENTER, textColor=AZUL))
-p("Construcción de un Pipeline CI/CD para un Sistema de Gestión de Restaurante", ParagraphStyle(
+    leading=28, alignment=TA_CENTER, textColor=NEGRO))
+p("Construcción de un pipeline CI/CD para Mesa Lista, un sistema de restaurante con facturación POS", ParagraphStyle(
     "PortadaSubtitulo", parent=body, fontName="Arial-Bold", fontSize=16,
     leading=22, alignment=TA_CENTER, textColor=TEXTO))
 story.append(Spacer(1, 1.1 * cm))
-story.append(HRFlowable(width="70%", thickness=1.5, color=AZUL))
+story.append(HRFlowable(width="70%", thickness=1.5, color=NEGRO))
 story.append(Spacer(1, 1.5 * cm))
 p("<b>Estudiante:</b> Einer Plaza Prasca", ParagraphStyle(
     "DatosPortada", parent=body, fontSize=12, leading=20, alignment=TA_CENTER))
@@ -189,96 +195,94 @@ p("<b>Docente:</b> Carlos Carrascal Avendaño", ParagraphStyle(
 p("<b>Unidad 3:</b> Automatización y entrega continua", ParagraphStyle(
     "DatosPortada4", parent=body, fontSize=12, leading=20, alignment=TA_CENTER))
 story.append(Spacer(1, 1.3 * cm))
-p("24 de noviembre de 2026", ParagraphStyle(
+p("25 de noviembre de 2026", ParagraphStyle(
     "FechaPortada", parent=body, fontSize=12, alignment=TA_CENTER))
 salto()
 
 # 1
 titulo("1. Introducción")
-p("El sistema de gestión de pedidos y reservas de un restaurante requiere cambios frecuentes sin comprometer la disponibilidad ni la exactitud de las operaciones. Una reserva duplicada, un total calculado incorrectamente o una dependencia vulnerable pueden afectar directamente al cliente. Por ello, conforme a los criterios de la actividad (Corporación Universitaria Tecnológica del Oriente, 2026b), el proyecto propone un pipeline de integración y entrega continua (CI/CD) que valide automáticamente cada modificación antes de autorizar su despliegue.")
-p("La integración continua consiste en incorporar cambios pequeños a un repositorio compartido y verificarlos mediante construcción, pruebas y validaciones automáticas. La entrega continua extiende esta práctica para mantener el software listo para su liberación. Estas técnicas reducen la detección tardía de errores y fortalecen la colaboración entre desarrollo y operaciones. (Corporación Universitaria Tecnológica del Oriente, 2026a)")
+p("Los errores de cálculo, el inventario inconsistente y los fallos de autenticación afectan directamente la operación de un restaurante. Cuando las comprobaciones dependen exclusivamente de revisiones manuales, los defectos se detectan tarde y el costo de corrección aumenta. Por ello, este proyecto integra una aplicación funcional con un pipeline que verifica automáticamente cada cambio antes de su publicación, de acuerdo con los criterios de la actividad (Corporación Universitaria Tecnológica del Oriente, 2026b).")
+p("La integración continua incorpora cambios pequeños a un repositorio compartido y los valida mediante construcción, pruebas y controles automáticos. La entrega continua mantiene el software en condiciones de ser publicado de forma repetible. Ambas prácticas fortalecen la colaboración, la trazabilidad y la detección temprana de errores (Corporación Universitaria Tecnológica del Oriente, 2026a).")
 subtitulo("Objetivo general")
-p("Diseñar, documentar y ejecutar un pipeline CI/CD para un prototipo realista de restaurante, integrando construcción, pruebas, calidad, seguridad, empaquetado, despliegue a staging y validación no funcional.")
+p("Diseñar, implementar y ejecutar un pipeline CI/CD para Mesa Lista, un sistema web de restaurante con categorías, productos, autenticación, inventario, punto de venta y facturación.")
 subtitulo("Objetivos específicos")
-p("• Automatizar puntos críticos del flujo de desarrollo y establecer puertas de calidad.<br/>• Construir evidencias reales de ejecución exitosa y de bloqueo ante fallos.<br/>• Definir buenas prácticas para escalar el proceso a producción y al trabajo colaborativo.")
-subtitulo("Alcance y criterio de éxito")
-p("Se implementó una API REST con Python 3.12 y Flask, acompañada por GitHub Actions, Docker y scripts locales. El criterio de éxito exige 28 pruebas aprobadas, cobertura mínima del 85 %, ausencia de hallazgos de seguridad pendientes, generación de artefactos y comprobación funcional del ambiente de pruebas. La entrega combina el informe con el código fuente y los reportes que permiten reproducir los resultados.")
+p("• Automatizar pruebas, cobertura, seguridad, construcción y validación de staging.<br/>• Integrar GitHub, Supabase y Vercel con evidencias verificables.<br/>• Comprobar la operación transaccional del POS y documentar defectos y correcciones.")
+subtitulo("Criterio de éxito")
+p("La versión final debe superar las diez pruebas, alcanzar al menos 80 % de cobertura de líneas en las reglas POS, no presentar vulnerabilidades altas conocidas, construir correctamente, validar staging y disponer de un despliegue Vercel comprobado.")
 salto()
 
 # 2
-titulo("2. Análisis del sistema")
-p("El prototipo representa los procesos esenciales de un restaurante. Las reglas de negocio están separadas de la capa HTTP, lo que permite probar cálculos y validaciones sin depender del servidor web. Los datos se almacenan en memoria porque el propósito académico es demostrar el pipeline; una versión productiva deberá incorporar persistencia transaccional.")
-p("<b>Tabla 1. Módulos incluidos y validación automatizada</b>", caption)
+titulo("2. Sistema desarrollado y alcance funcional")
+p("Mesa Lista es una aplicación de una sola página desarrollada con Node.js 22, JavaScript, Vite y Bootstrap. Supabase proporciona autenticación y base de datos PostgreSQL. El sistema utiliza datos reales y no simula la persistencia en memoria.")
+p("<b>Tabla 1. Módulos incluidos y comprobación</b>", caption)
 tabla([
-    ["Módulo", "Funcionalidad", "Validación automatizada"],
-    ["Reservas", "Registro y confirmación de clientes.", "Formato, fecha, capacidad y duplicados."],
-    ["Disponibilidad", "Consulta de mesas por fecha y hora.", "Estado antes y después de reservar."],
-    ["Pedidos", "Registro de platos y tipo de entrega.", "Existencia, cantidad y total del pedido."],
-    ["Autenticación", "Validación de credenciales.", "Acceso correcto, rechazo y configuración ausente."],
-    ["Reportes", "Cantidad de pedidos e ingresos.", "Consistencia del total consolidado."],
-    ["Salud", "Estado y versión del servicio.", "Respuesta HTTP 200 en CI y staging."],
-], [2.7 * cm, 6.0 * cm, 7.4 * cm])
-subtitulo("Flujo funcional representativo")
-p("El usuario consulta mesas disponibles y envía una reserva; el sistema valida los datos y confirma únicamente si la mesa está libre y tiene capacidad. Para los pedidos, el cliente selecciona platos y cantidades; el sistema calcula subtotales y total, registra la operación y expone un reporte de ventas. La autenticación usa variables de entorno y comparación segura de credenciales, sin incorporar secretos al código.")
-subtitulo("Artefactos del proyecto")
-p("El entregable técnico contiene el código en <font face='Arial'>src/</font>, pruebas en <font face='Arial'>tests/</font>, configuración en <font face='Arial'>.github/workflows/ci-cd.yml</font>, contenedor en <font face='Arial'>Dockerfile</font>, automatización local y evidencias. Esta separación facilita mantenimiento, revisión y trazabilidad.")
+    ["Módulo", "Funcionalidad", "Validación"],
+    ["Autenticación", "Registro, inicio y cierre de sesión.", "Usuario confirmado y sesión real."],
+    ["Categorías", "Crear, editar y eliminar agrupaciones.", "Persistencia en Supabase."],
+    ["Productos", "Precio, SKU, existencias y estado.", "Cinco productos demostrativos."],
+    ["POS", "Carrito, cantidades, impuestos y total.", "Diez pruebas de reglas de negocio."],
+    ["Facturación", "Cabecera, detalle e inventario.", "RPC transaccional y factura real."],
+    ["Historial", "Consulta e impresión del comprobante.", "Factura #1 por COP 44.280."],
+], [2.7 * cm, 7.0 * cm, 6.4 * cm])
+subtitulo("Flujo representativo")
+p("El usuario inicia sesión, administra el catálogo y abre una nueva venta. Al seleccionar productos, la interfaz actualiza el carrito y calcula subtotal, IVA académico y total. Al facturar, la función de base de datos valida existencias, registra la operación y descuenta inventario. Después, el historial permite abrir e imprimir el comprobante.")
+subtitulo("Alcance académico")
+p("El IVA se calcula como una regla demostrativa del ejercicio y no constituye una facturación electrónica fiscal. El propósito es evidenciar arquitectura, automatización, persistencia y control de calidad.")
 salto()
 
 # 3
-titulo("3. Puntos críticos y arquitectura de automatización")
-p("La automatización se concentró en decisiones repetitivas y de alto riesgo. El pipeline no se limita a ejecutar comandos: cada etapa actúa como una puerta que impide promover una versión no conforme. Esta decisión aplica el principio de detección temprana descrito en el material de la unidad. (Corporación Universitaria Tecnológica del Oriente, 2026a)")
-p("<b>Tabla 2. Riesgos y respuesta del pipeline</b>", caption)
+titulo("3. Arquitectura y datos")
+p("La separación entre interfaz, reglas de negocio y persistencia facilita probar los cálculos sin depender del navegador. El módulo <font face='Arial'>src/lib/pos.js</font> concentra las operaciones del carrito; <font face='Arial'>src/lib/supabase.js</font> administra la conexión; y <font face='Arial'>src/main.js</font> coordina la presentación.")
+p("<b>Tabla 2. Componentes de la solución</b>", caption)
 tabla([
-    ["Punto crítico", "Riesgo", "Respuesta automatizada"],
-    ["Integración de código", "Errores de sintaxis o estilo.", "Compilación y análisis con Ruff."],
-    ["Reglas de negocio", "Totales o reservas incorrectos.", "Pruebas unitarias y de integración."],
-    ["Regresiones", "Un cambio daña funciones previas.", "Suite completa en cada push o PR."],
-    ["Cobertura insuficiente", "Código sin evidencia de prueba.", "Umbral mínimo del 85 %."],
-    ["Seguridad", "Prácticas inseguras o dependencias vulnerables.", "Bandit y pip-audit bloqueantes."],
-    ["Despliegue", "Entregar una versión no verificada.", "Staging condicionado a todas las puertas."],
-], [3.2 * cm, 5.4 * cm, 7.5 * cm])
-subtitulo("Arquitectura lógica")
-p("<b>Cliente HTTP → API Flask → reglas de negocio → repositorio en memoria.</b> La capa de presentación devuelve JSON y códigos HTTP; los modelos validan datos y calculan totales; el repositorio controla reservas y pedidos. Waitress sirve la aplicación en staging. El contenedor fija dependencias y configuración para que el artefacto probado sea el mismo que se despliega.")
-subtitulo("Trazabilidad")
-p("Git conserva el historial, GitHub Actions relaciona la ejecución con el commit y los reportes JUnit, XML, JSON y registros de consola documentan los resultados. Ante un fallo, el equipo puede identificar etapa, causa y versión sin reconstruir manualmente el proceso.")
+    ["Capa", "Tecnología", "Responsabilidad"],
+    ["Presentación", "JavaScript y Bootstrap", "Formularios, catálogo, POS y comprobante."],
+    ["Reglas", "Módulo JavaScript independiente", "Totales, cantidades e inventario."],
+    ["Autenticación", "Supabase Auth", "Identidad y sesión del usuario."],
+    ["Datos", "PostgreSQL de Supabase", "Cuatro tablas relacionadas."],
+    ["Seguridad", "Row Level Security", "Aislamiento por usuario autenticado."],
+    ["Entrega", "GitHub Actions y Vercel", "Validación y publicación continua."],
+], [3.0 * cm, 5.1 * cm, 8.0 * cm])
+subtitulo("Modelo relacional")
+p("Las categorías y los productos contienen <font face='Arial'>usuario_id</font>. Una factura se relaciona con varios registros de detalle; cada detalle conserva el nombre y el precio del producto en el momento de la venta. Las claves foráneas mantienen la integridad y las restricciones evitan cantidades o precios inválidos.")
+subtitulo("Configuración segura")
+p("El navegador recibe únicamente la URL y la clave pública de Supabase. La clave <font face='Arial'>service_role</font>, las contraseñas y los tokens quedan excluidos del código, las capturas y el informe. El archivo <font face='Arial'>.env</font> está incluido en <font face='Arial'>.gitignore</font>.")
 salto()
 
 # 4
 titulo("4. Diseño del pipeline CI/CD")
-p("La secuencia comienza con un evento de Git y termina con una versión validada. El orden evita actividades costosas cuando la construcción o las pruebas básicas fallan. La definición como código permite revisar el pipeline con las mismas prácticas del proyecto (Smart, 2011).")
+p("El flujo comienza con un evento de Git y ordena las verificaciones de menor a mayor alcance. Si una puerta falla, el trabajo dependiente no se ejecuta. La definición como código permite revisar el proceso con las mismas prácticas del proyecto (Smart, 2011).")
 story.append(diagrama_pipeline())
-p("Figura 1. Secuencia del pipeline y dependencia entre etapas.", caption)
-subtitulo("Política de promoción")
-p("Un <i>pull request</i> ejecuta construcción, calidad, pruebas y seguridad. Si el resultado es satisfactorio, se generan el paquete Python y la imagen Docker. Staging solo se despliega cuando el empaquetado depende de una ejecución previa exitosa. La promoción a producción queda limitada a <font face='Arial'>main</font> y a un ambiente protegido con aprobación.")
-subtitulo("Herramientas seleccionadas y modularidad")
-p("<b>Git y GitHub:</b> versiones y colaboración. <b>GitHub Actions:</b> orquestación. <b>Pytest y Coverage:</b> pruebas y cobertura. <b>Ruff:</b> calidad. <b>Bandit y pip-audit:</b> seguridad. <b>Docker:</b> empaquetado. <b>Waitress:</b> servicio HTTP. Cada etapa tiene un propósito único y puede ejecutarse localmente para diagnosticar fallos.")
+p("Figura 1. Secuencia del pipeline y promoción controlada.", caption)
+subtitulo("Política de integración")
+p("Los eventos <i>push</i>, <i>pull request</i> y ejecución manual activan el flujo. El primer trabajo instala dependencias de forma reproducible, ejecuta pruebas, cobertura, auditoría y construcción. El segundo descarga el paquete generado y lo sirve temporalmente para validar staging.")
+subtitulo("Entrega continua")
+p("La integración GitHub–Vercel asocia el despliegue al repositorio y a la rama principal. Vercel construye y publica la versión, mientras GitHub conserva el commit y Actions conserva las evidencias de calidad. Las solicitudes de extracción no publican producción.")
 salto()
 
 # 5
 titulo("5. Etapas, entradas y criterios de salida")
 p("<b>Tabla 3. Definición operativa del pipeline</b>", caption)
 tabla([
-    ["Etapa", "Comando o mecanismo", "Resultado esperado"],
-    ["Build", "python -m compileall -q src", "Código importable y compilable."],
-    ["Lint", "ruff check src tests scripts", "Cero errores de calidad configurados."],
-    ["Test", "coverage run -m pytest -q", "28 pruebas aprobadas y reporte JUnit."],
-    ["Cobertura", "coverage report --fail-under=85", "Cobertura igual o superior al 85 %."],
-    ["Security", "bandit -r src; pip-audit -r requirements.txt", "Sin hallazgos bloqueantes ni vulnerabilidades conocidas."],
-    ["Package", "python -m build; docker build", "Wheel, sdist e imagen identificada por commit."],
-    ["Deploy", "docker run; health check", "Servicio disponible en staging."],
-    ["Validate", "scripts/validar_staging.py", "Flujo funcional correcto y p95 menor de 500 ms."],
-], [2.1 * cm, 7.1 * cm, 6.9 * cm])
+    ["Etapa", "Comando o mecanismo", "Criterio de salida"],
+    ["Instalación", "npm ci", "Dependencias según package-lock.json."],
+    ["Pruebas", "npm test", "Diez casos aprobados."],
+    ["Cobertura", "npm run test:coverage", "Mínimo 80 % de líneas."],
+    ["Seguridad", "npm audit --audit-level=high", "Sin vulnerabilidades altas."],
+    ["Build", "npm run build", "Paquete dist/ generado."],
+    ["Artefactos", "actions/upload-artifact", "Paquete y evidencias trazables."],
+    ["Staging", "vite preview + curl + grep", "HTTP 200 y contenido Mesa Lista."],
+    ["Producción", "Integración GitHub–Vercel", "Estado Ready y URL comprobada."],
+], [2.5 * cm, 6.8 * cm, 6.8 * cm])
 subtitulo("Manejo de errores")
-p("Los comandos devuelven un código distinto de cero cuando incumplen su criterio. Tanto el ejecutor local como GitHub Actions detienen el flujo; las etapas dependientes no se ejecutan. Los reportes se conservan incluso en una ejecución fallida para facilitar la corrección.")
-subtitulo("Configuración y secretos")
-p("Las versiones de dependencias están fijadas. Las credenciales se obtienen de variables de entorno y el secreto <font face='Arial'>CLAVE_STAGING</font> se almacena en GitHub, no en el repositorio. El contenedor se ejecuta con un usuario sin privilegios y expone una comprobación de salud.")
+p("Los comandos devuelven un código distinto de cero cuando incumplen el criterio. La directiva <font face='Arial'>needs</font> impide validar staging si la calidad falló. Los artefactos de evidencia se publican incluso cuando el trabajo falla, lo que facilita localizar la causa.")
 subtitulo("Reproducibilidad")
-p("La misma versión del código produce artefactos identificables y resultados verificables. El pipeline puede repetirse en una máquina local o en un agente limpio de Ubuntu con Python 3.12.")
+p("Node.js 22 y el archivo de bloqueo fijan el entorno de ejecución. El paquete de staging no se reconstruye: se descarga del trabajo de calidad, de modo que se verifica exactamente el resultado que produjo el pipeline.")
 salto()
 
 # 6
-titulo("6. Configuración real: integración y validaciones")
-p("El siguiente fragmento pertenece al archivo <font face='Arial'>.github/workflows/ci-cd.yml</font>. Define los eventos, la versión de Python y la primera puerta de calidad. Se omiten algunas líneas de instalación por espacio; el archivo completo acompaña el informe.")
+titulo("6. Configuración real: calidad y pruebas")
+p("El siguiente fragmento reproduce la parte esencial de <font face='Arial'>.github/workflows/ci-cd.yml</font>. Los permisos se limitan a lectura y el caché de npm reduce el tiempo sin cambiar las versiones instaladas.")
 codigo("""
 name: CI/CD Sistema Restaurante
 on:
@@ -289,243 +293,217 @@ on:
 permissions:
   contents: read
 env:
-  PYTHON_VERSION: "3.12"
-  PYTHONPATH: src
+  NODE_VERSION: "22"
 
 jobs:
   calidad-pruebas:
+    name: Calidad, pruebas, cobertura y seguridad
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-      - run: pip install -r requirements-dev.txt
-      - run: python -m compileall -q src
-      - run: ruff check src tests scripts
-      - run: |
-          coverage run -m pytest -q --junitxml=artifacts/evidencias/pytest.xml
-          coverage report --fail-under=85
-          coverage xml -o artifacts/evidencias/cobertura.xml
-      - run: |
-          bandit -q -r src -f json -o artifacts/evidencias/bandit.json
-          pip-audit -r requirements.txt
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Pruebas unitarias
+        run: |
+          mkdir -p artifacts/evidencias
+          npm test 2>&1 | tee artifacts/evidencias/pruebas-node.txt
+      - run: npm run test:coverage
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aplicacion-compilada
+          path: dist/
 """)
 subtitulo("Justificación")
-p("El desencadenante por <i>push</i> valida la rama principal y el de <i>pull request</i> evita integrar cambios no conformes. Los permisos se limitan a lectura. El caché reduce el tiempo de instalación sin alterar las versiones fijadas. Los reportes JUnit, cobertura y Bandit se almacenan como artefactos de la ejecución.")
+p("La secuencia impide construir una versión que no supere las reglas de negocio, el umbral de cobertura o la auditoría. El archivo YAML fue validado antes de publicar el commit y la ejecución remota confirmó su funcionamiento.")
 salto()
 
 # 7
-titulo("7. Configuración real: empaquetado y entrega")
-p("Las etapas siguientes se ejecutan mediante dependencias explícitas. <font face='Arial'>needs</font> impide construir o desplegar cuando una puerta anterior ha fallado.")
+titulo("7. Configuración real: staging y Vercel")
+p("Staging depende explícitamente del trabajo de calidad. Después de descargar el paquete, un proceso temporal de Vite Preview queda disponible solo durante la comprobación y se cierra mediante una trampa de salida.")
 codigo("""
-  empaquetado:
-    needs: calidad-pruebas
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: pip install build==1.3.0 && python -m build
-      - run: docker build -t sistema-restaurante:${{ github.sha }} .
-      - run: docker save sistema-restaurante:${{ github.sha }} -o sistema-restaurante.tar
-      - uses: actions/upload-artifact@v4
-        with:
-          name: paquete-aplicacion
-          path: |
-            dist/
-            sistema-restaurante.tar
-
-  staging:
-    needs: empaquetado
-    runs-on: ubuntu-latest
-    environment: staging
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: paquete-aplicacion }
-      - run: docker load -i sistema-restaurante.tar
-      - run: docker run -d --name restaurante -p 8080:8080
-             -e AUTENTICACION_CLAVE=${{ secrets.CLAVE_STAGING }}
-             sistema-restaurante:${{ github.sha }}
-      - run: python scripts/validar_staging.py
-
-  produccion:
-    needs: staging
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    environment: production
+staging:
+  name: Validar paquete en staging
+  needs: calidad-pruebas
+  runs-on: ubuntu-latest
+  environment: staging
+  steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: aplicacion-compilada
+        path: dist/
+    - name: Servir paquete y comprobar disponibilidad
+      run: |
+        npx vite preview --host 127.0.0.1 --port 8080 &
+        SERVER_PID=$!
+        trap 'kill $SERVER_PID' EXIT
+        curl --fail --silent http://127.0.0.1:8080/ > staging.html
+        grep -q "Mesa Lista" staging.html
 """)
-subtitulo("Entrega continua controlada")
-p("La imagen se etiqueta con el hash del commit y se transfiere como artefacto; de este modo, staging utiliza el paquete generado después de las validaciones. Producción no se ejecuta en solicitudes de extracción y requiere las reglas del ambiente protegido. Esta combinación automatiza la preparación y conserva una aprobación explícita para el despliegue de mayor riesgo.")
+subtitulo("Configuración del alojamiento")
+codigo("""
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "framework": "vite",
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
+""")
+p("La reescritura permite que la aplicación de una sola página responda correctamente a las rutas del navegador. Las variables públicas de Supabase se configuran en Vercel y no se incorporan al repositorio.")
 salto()
 
 # 8
-titulo("8. Simulación y ejecución real del pipeline")
-p("La ejecución local se realizó el 24 de noviembre de 2026 con Python 3.12 en Windows. El orquestador <font face='Arial'>scripts/pipeline_local.py</font> ejecutó secuencialmente las mismas puertas del flujo remoto y almacenó la salida de cada comando. El proceso completo exitoso duró aproximadamente 58 segundos.")
-subtitulo("Comandos principales")
-codigo("""
-# Configuración aislada
-python -m venv .venv
-.venv\\Scripts\\python.exe -m pip install -r requirements-dev.txt
-.venv\\Scripts\\python.exe -m pip install -e .
-
-# Pipeline completo
-.venv\\Scripts\\python.exe scripts\\pipeline_local.py
-
-# Mutación controlada en una copia temporal
-.venv\\Scripts\\python.exe scripts\\simular_fallo.py
-""")
-p("<b>Tabla 4. Secuencia observada en la ejecución exitosa</b>", caption)
+titulo("8. Ejecución real en GitHub Actions")
+p(f"El commit <font face='Arial'>{acciones['commit']}</font> activó la ejecución <font face='Arial'>{acciones['run_id']}</font>. El estado final fue <b>success</b>, con una duración total de {acciones['duracion_total_segundos']} segundos. La página de GitHub relaciona el resultado con la rama main y el evento push.")
+imagen("05-github-actions-exitoso.png", alto_max=9.0 * cm)
+p("Figura 2. Ejecución exitosa de calidad y staging en GitHub Actions.", caption)
+p("<b>Tabla 4. Resultados observados</b>", caption)
 tabla([
-    ["Orden", "Etapa", "Evidencia generada"],
-    ["1", "Construcción", "Compilación sin errores."],
-    ["2", "Calidad", "Ruff: todas las comprobaciones aprobadas."],
-    ["3–5", "Pruebas y cobertura", "pytest.xml, cobertura.xml y consola."],
-    ["6–7", "Seguridad", "bandit.json y auditoría de dependencias."],
-    ["8", "Empaquetado", "Wheel y sdist en dist/."],
-    ["9", "Staging y validación", "staging.json y registro del servidor."],
-], [1.4 * cm, 5.0 * cm, 9.7 * cm])
-subtitulo("Resultado global")
-p("El archivo <font face='Arial'>pipeline_resumen.json</font> registra el estado <b>EXITOSO</b> y las etapas build, lint, test, coverage, security, package, deploy-staging y smoke-performance. El despliegue local se efectuó como un proceso Waitress controlado; la construcción de la imagen Docker quedó configurada para el agente de GitHub Actions, porque Docker no estaba instalado en el equipo de evidencia.")
+    ["Elemento", "Resultado"],
+    ["Calidad, pruebas, cobertura y seguridad", "Exitoso; 25 segundos."],
+    ["Validación del paquete en staging", "Exitoso; 13 segundos."],
+    ["Artefactos", "aplicacion-compilada y evidencias-calidad."],
+], [8.0 * cm, 8.1 * cm])
 salto()
 
 # 9
-titulo("9. Evidencia de pruebas y cobertura")
-p("La suite combina 18 casos unitarios y 10 de integración, incluidos escenarios parametrizados. Se verificaron validaciones, capacidad de mesas, duplicidad de reservas, cálculo de pedidos, códigos HTTP, autenticación y reporte de ventas.")
+titulo("9. Pruebas unitarias y cobertura")
+p("La suite se concentra en las reglas que determinan la exactitud de una venta. Se comprobaron agregación de productos, inmutabilidad del carrito, límites de inventario, eliminación por cantidad cero, redondeo, entradas inválidas, preparación de la factura y formato monetario.")
 codigo("""
-$ python -m coverage run -m pytest -q
-............................                                             [100%]
-28 passed in 1.08s
+$ npm test
+tests 10
+pass 10
+fail 0
 
-$ python -m coverage report --fail-under=85
-Name                             Stmts   Miss Branch BrPart  Cover
-src\\restaurante\\__init__.py          3      0      0      0   100%
-src\\restaurante\\app.py              63      0      8      0   100%
-src\\restaurante\\modelos.py          53      2     22      0    97%
-src\\restaurante\\repositorio.py      28      0      2      0   100%
-TOTAL                              147      2     32      0    99%
+$ npm run test:coverage
+file          | line % | branch % | funcs %
+src/lib/pos.js| 100.00 |    68.75 |  100.00
+all files     | 100.00 |    68.75 |  100.00
+
+$ npm audit --audit-level=high
+found 0 vulnerabilities
+
+$ npm run build
+vite v7.3.8 building client environment for production...
+✓ 111 modules transformed.
+✓ built in 10.87s
 """)
-p("<b>Tabla 5. Interpretación de los resultados</b>", caption)
+p("<b>Tabla 5. Puertas de calidad locales</b>", caption)
 tabla([
     ["Indicador", "Umbral", "Obtenido", "Decisión"],
-    ["Pruebas", "100 % aprobadas", "28 de 28", "Continuar"],
-    ["Cobertura", "≥ 85 %", "99 %", "Continuar"],
-    ["Ruff", "0 errores", "0 errores", "Continuar"],
-], [4.1 * cm, 3.7 * cm, 3.7 * cm, 4.6 * cm])
-p("La cobertura no sustituye la calidad de los casos de prueba; por ello se combinaron afirmaciones sobre resultados, estados HTTP y mensajes de error. Las dos líneas no cubiertas corresponden a una excepción defensiva de conversión y no impiden superar el umbral definido.")
+    ["Pruebas", "100 % aprobadas", "10 de 10", "Continuar"],
+    ["Líneas", "≥ 80 %", "100 %", "Continuar"],
+    ["Funciones", "Referencia", "100 %", "Continuar"],
+    ["Vulnerabilidades", "0 altas", "0", "Continuar"],
+], [4.0 * cm, 3.8 * cm, 3.8 * cm, 4.5 * cm])
+p("La cobertura se mide sobre las reglas POS y no se presenta como cobertura total de la interfaz. Esta precisión evita confundir el porcentaje del módulo probado con la verificación de toda la aplicación.")
 salto()
 
 # 10
-titulo("10. Validación de seguridad: fallo y corrección")
-p("El pipeline incorporó dos técnicas complementarias: Bandit para analizar el código fuente y pip-audit para comparar las dependencias con avisos de seguridad. Ambas son bloqueantes. Durante la primera ejecución, Bandit identificó la escucha en todas las interfaces; se corrigió mediante una variable <font face='Arial'>HOST</font>, usando una dirección local por defecto y la configuración amplia solo dentro del contenedor.")
-subtitulo("Bloqueo por dependencia vulnerable")
-p("En una ejecución posterior, pip-audit detectó un aviso asociado a Flask 3.1.2 y detuvo el proceso antes del empaquetado. El registro real fue:")
+titulo("10. Defectos detectados y correcciones")
+p("La revisión de la interfaz permitió identificar dos defectos reales antes del despliegue. El primero fue una referencia al icono inexistente <font face='Arial'>bi-utensils</font>; se sustituyó por <font face='Arial'>bi-egg-fried</font>. El segundo impedía guardar los formularios modales porque sus eventos se escuchaban en un contenedor que no los contenía.")
+p("<b>Tabla 6. Correcciones verificadas</b>", caption)
+tabla([
+    ["Defecto", "Causa", "Corrección y comprobación"],
+    ["Icono no visible", "Clase inexistente en Bootstrap Icons.", "Sustitución y nueva captura de login."],
+    ["Modal sin envío", "Listener asociado a #app fuera del modal.", "Listener en document y persistencia comprobada."],
+], [3.4 * cm, 5.6 * cm, 7.1 * cm])
+subtitulo("Corrección del envío")
 codigo("""
-$ python -m pip_audit -r requirements.txt
-Name  Version ID              Fix Versions
------ ------- --------------- ------------
-flask 3.1.2   PYSEC-2026-2151 3.1.3
-Found 1 known vulnerability in 1 package
+# Antes: el evento no alcanzaba los formularios del modal
+app.addEventListener('submit', manejarFormulario);
 
-Pipeline detenido en 07_dependencias; no se autoriza el despliegue.
+# Después: document contiene tanto la vista como los modales
+document.addEventListener('submit', manejarFormulario);
 """)
-subtitulo("Corrección y reverificación")
-p("Se actualizó Flask a 3.1.3 en <font face='Arial'>requirements.txt</font> y <font face='Arial'>pyproject.toml</font>. Después se repitió el pipeline completo, no solo la etapa corregida, para comprobar que el cambio no introdujera regresiones. El resultado fue <b>“No known vulnerabilities found”</b>, con 28 pruebas aprobadas y Bandit sin hallazgos.")
-p("Este caso demuestra que automatizar no significa únicamente acelerar: también impide que una versión con una vulnerabilidad conocida avance por el flujo. La corrección queda trazada en los archivos de dependencias y en las evidencias.")
+p("Después de la corrección se creó una categoría y se comprobó que quedara almacenada. Finalmente se repitieron las diez pruebas, la cobertura, la auditoría y la construcción. Esta secuencia demuestra que una corrección debe seguirse de una verificación completa y no únicamente de una revisión visual.")
+subtitulo("Prevención")
+p("La separación de responsabilidades y las pruebas de interacción ayudan a detectar este tipo de regresiones. Para una evolución posterior se recomienda añadir pruebas automatizadas de navegador para registro, CRUD y facturación.")
 salto()
 
 # 11
-titulo("11. Fallo controlado de pruebas y medida correctiva")
-p("Además del fallo real de dependencias, se ejecutó una mutación controlada para demostrar la capacidad de detección de las pruebas. El script copió el proyecto a una carpeta temporal y modificó únicamente la copia, sumando COP 1.000 al total de cada pedido. El código fuente original permaneció intacto.")
-codigo("""
-Mutación: sumar COP 1.000 al total del pedido.
-
-_________________________ test_calcular_pedido_total _________________________
->       assert pedido["total"] == 63_000
-E       assert 64000 == 63000
-
-1 failed, 17 passed in 0.68s
-Resultado: pruebas fallidas detectadas (código 1).
-Decisión del pipeline: detener y NO desplegar.
-""")
-p("<b>Tabla 6. Acciones de recuperación</b>", caption)
+titulo("11. Supabase: autenticación y seguridad de datos")
+p("El proyecto utiliza Supabase Auth para registrar usuarios y validar correo y contraseña. La sesión de demostración fue confirmada y las consultas devolvieron tres categorías, cinco productos y las facturas pertenecientes al usuario.")
+p("<b>Tabla 7. Controles de base de datos</b>", caption)
 tabla([
-    ["Paso", "Acción", "Propósito"],
-    ["1", "Conservar el registro y localizar la afirmación fallida.", "Obtener evidencia del defecto."],
-    ["2", "Revertir la mutación en la copia de trabajo.", "Restaurar la regla de negocio."],
-    ["3", "Repetir pruebas unitarias y de integración.", "Descartar efectos secundarios."],
-    ["4", "Ejecutar nuevamente todas las puertas.", "Validar la versión completa."],
-], [1.2 * cm, 8.0 * cm, 6.9 * cm])
-p("La corrección no consiste en modificar la prueba para aceptar 64.000, porque el valor esperado deriva de los precios y cantidades definidos. Se debe corregir el código causante y conservar la prueba como protección frente a futuras regresiones.")
+    ["Control", "Aplicación"],
+    ["RLS habilitado", "Todas las tablas operativas."],
+    ["Políticas por usuario", "auth.uid() debe coincidir con usuario_id."],
+    ["Privilegios", "Uso del esquema y CRUD para authenticated."],
+    ["Integridad", "Claves foráneas y restricciones de valores."],
+    ["Secretos", "Sin service_role ni contraseñas en GitHub."],
+], [5.2 * cm, 10.9 * cm])
+subtitulo("Ajuste de privilegios")
+p("La primera prueba de conexión devolvió el error PostgreSQL 42501: <i>permission denied for table categorias</i>. RLS estaba habilitado, pero el rol autenticado no tenía privilegios de tabla. Se añadieron permisos explícitos sin desactivar RLS ni exponer datos entre cuentas.")
+codigo("""
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table
+public.categorias, public.productos,
+public.facturas, public.detalle_factura
+to authenticated;
+""")
+p("La corrección distingue dos controles complementarios: los privilegios autorizan la operación y las políticas RLS determinan qué filas puede afectar cada usuario.")
 salto()
 
 # 12
-titulo("12. Empaquetado y despliegue a staging")
-p("El empaquetado produce una distribución fuente y un wheel en <font face='Arial'>dist/</font>. Para el flujo remoto, el Dockerfile instala las dependencias fijadas, copia únicamente el código necesario, crea un usuario no administrativo y define una comprobación de salud.")
-codigo(r"""
-FROM python:3.12-slim
-ENV PYTHONPATH=/app/src HOST=0.0.0.0 PORT=8080
-WORKDIR /app
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt && \
-    useradd --create-home --uid 10001 restaurante
-COPY src ./src
-USER restaurante
-EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
-    CMD python -c "import urllib.request; \
-    urllib.request.urlopen('http://localhost:8080/api/salud')"
-CMD ["python", "-m", "restaurante.app"]
-""")
-subtitulo("Validación del ambiente de pruebas")
-p("La ejecución local inició el servicio en un puerto aislado, esperó una respuesta satisfactoria de <font face='Arial'>/api/salud</font> y creó un pedido de prueba. Después ejecutó 30 solicitudes concurrentes de salud con seis trabajadores y cerró el servidor en un bloque <font face='Arial'>finally</font>, evitando procesos residuales.")
-p("<b>Tabla 7. Resultado de staging</b>", caption)
-tabla([
-    ["Comprobación", "Resultado"],
-    ["Pedido funcional", "Creado con el total esperado de COP 42.000."],
-    ["Solicitudes / errores", f"{staging['solicitudes']} / {staging['errores']}"],
-    ["Disponibilidad", f"{staging['disponibilidad_porcentaje']:.0f} % durante la prueba"],
-    ["Latencia p95", f"{staging['latencia_p95_ms']:.2f} ms (umbral: 500 ms)"],
-    ["Estado final", staging["resultado"]],
-], [6.0 * cm, 10.1 * cm])
+titulo("12. Facturación POS y comprobación transaccional")
+p("La función RPC <font face='Arial'>crear_factura</font> valida el usuario, los productos y las existencias; calcula importes; inserta cabecera y detalles; y descuenta inventario dentro de una transacción. Si alguna operación falla, PostgreSQL revierte el conjunto.")
+p(f"La prueba real emitió la factura <b>#{factura['factura']}</b> con tres artículos, subtotal de <b>COP {factura['subtotal']}</b>, impuesto de <b>COP {factura['impuesto']}</b> y total de <b>COP {factura['total']}</b>. Las existencias de limonada, café y bandeja paisa disminuyeron de 30, 25 y 15 a 29, 24 y 14, respectivamente.")
+imagen("04-factura-imprimible.png", alto_max=8.3 * cm)
+p("Figura 3. Comprobante de la factura real almacenada en Supabase.", caption)
+p("La interfaz también calculó COP 37.800 para un carrito posterior de tres productos. Esa operación se utilizó para evidenciar el carrito y no se contó como una factura adicional.")
 salto()
 
 # 13
-titulo("13. Validación de requisitos no funcionales")
-p("Los requisitos no funcionales se expresan como criterios medibles y vinculados a etapas concretas. Esto evita que calidad, seguridad o rendimiento dependan de revisiones manuales ocasionales.")
-p("<b>Tabla 8. Controles no funcionales integrados</b>", caption)
-tabla([
-    ["Atributo", "Herramienta o técnica", "Criterio y evidencia"],
-    ["Rendimiento", "Carga ligera concurrente", "p95 < 500 ms; obtenido: 18,45 ms."],
-    ["Disponibilidad", "Health check y 30 solicitudes", "100 % de respuestas correctas; 0 errores."],
-    ["Seguridad estática", "Bandit", "Sin hallazgos en la versión final."],
-    ["Dependencias", "pip-audit", "Sin vulnerabilidades conocidas tras actualizar Flask."],
-    ["Mantenibilidad", "Ruff, arquitectura por capas", "Cero errores; reglas separadas de HTTP."],
-    ["Confiabilidad", "Pytest y cobertura de ramas", "28 pruebas aprobadas; 99 % de cobertura."],
-    ["Reproducibilidad", "Docker y versiones fijadas", "Imagen por commit y paquete trazable."],
-], [3.0 * cm, 5.2 * cm, 7.9 * cm])
-subtitulo("Límites de la validación")
-p("La prueba de carga es una comprobación inicial, no una certificación de capacidad productiva. Para producción se recomienda ejecutar escenarios prolongados con k6 o Locust, datos representativos y métricas de CPU, memoria y base de datos. La disponibilidad medida corresponde únicamente al intervalo de prueba y no equivale a un acuerdo de nivel de servicio.")
-subtitulo("Monitoreo y recuperación")
-p("En un ambiente productivo, el despliegue debe conservar la imagen anterior, comparar el estado de salud y activar una reversión si falla la validación. Prometheus y Grafana pueden complementar el pipeline con métricas y alertas, mientras que los registros centralizados facilitan el análisis posterior.")
+titulo("13. Despliegue de producción en Vercel")
+if vercel and vercel.get("estado") == "Ready":
+    p(f"Vercel publicó la aplicación en <font face='Arial'>{vercel['url']}</font>. El estado observado fue <b>Ready</b> y la URL devolvió HTTP {vercel['http_status']}. Además, el contenido descargado contiene el título Mesa Lista.")
+    if (DOCS / "06-vercel-ready.png").exists():
+        imagen("06-vercel-ready.png", alto_max=8.7 * cm)
+        p("Figura 4. Despliegue de producción en estado Ready.", caption)
+    p("<b>Tabla 8. Validación externa</b>", caption)
+    tabla([
+        ["Comprobación", "Resultado"],
+        ["Estado Vercel", vercel["estado"]],
+        ["Respuesta HTTP", str(vercel["http_status"])],
+        ["Título", "Mesa Lista | Restaurante"],
+        ["Autenticación", "Supabase configurado mediante variables públicas."],
+    ], [6.2 * cm, 9.9 * cm])
+else:
+    p("El despliegue externo debe verificarse antes de la entrega final. Esta sección no utiliza una URL deducida: únicamente se incorporará una dirección devuelta por Vercel y comprobada mediante una solicitud HTTP.")
+    p("<b>Tabla 8. Criterios pendientes de evidencia</b>", caption)
+    tabla([
+        ["Criterio", "Evidencia requerida"],
+        ["Estado", "Ready en el panel de Vercel."],
+        ["Disponibilidad", "Respuesta HTTP 200 de la URL pública."],
+        ["Contenido", "Título Mesa Lista en el paquete desplegado."],
+        ["Conexión", "Variables públicas de Supabase en Production."],
+    ], [6.2 * cm, 9.9 * cm])
+subtitulo("Trazabilidad")
+p("La evidencia final conserva la URL real, el estado, la respuesta HTTP y su relación con el repositorio. No se incluyen tokens, cookies ni valores de autenticación.")
 salto()
 
 # 14
-titulo("14. Buenas prácticas, escalamiento y conclusiones")
-p("El proyecto combina automatización con revisión humana y responsabilidad compartida, principios esenciales de DevOps (Davis & Daniels, 2016). Las herramientas apoyan la calidad, pero no reemplazan el criterio del equipo.")
+titulo("14. Conclusiones y buenas prácticas")
+p("El proyecto convirtió criterios de calidad en verificaciones repetibles. Las diez pruebas, el 100 % de cobertura de líneas del módulo POS, la ausencia de vulnerabilidades y la construcción correcta fueron comprobados localmente y mediante GitHub Actions. Staging validó el paquete generado y la integración con Vercel completó el proceso de entrega.")
+p("La factura real demostró que la automatización no se limita al pipeline: la base de datos también protege la consistencia de la operación. La transacción evita que una venta parcialmente registrada descuente inventario de forma incorrecta. Las políticas RLS y la configuración de secretos reducen riesgos de exposición.")
 p("<b>Tabla 9. Prácticas implementadas</b>", caption)
 tabla([
-    ["Práctica", "Aplicación en el proyecto"],
-    ["Revisión e integración", "Pull requests y validaciones antes de integrar."],
-    ["Pipeline como código", "YAML versionado junto con la aplicación."],
-    ["Puertas bloqueantes", "Pruebas, cobertura y seguridad condicionan la entrega."],
-    ["Gestión de secretos", "Variables de entorno y secretos de GitHub."],
-    ["Despliegue controlado", "Staging obligatorio y producción protegida."],
-], [5.0 * cm, 10.9 * cm])
-subtitulo("Escalamiento")
-p("Para el trabajo colaborativo se propone proteger la rama principal, exigir revisiones y almacenar artefactos firmados. Para producción se debe incorporar una base de datos transaccional, migraciones con copia de seguridad, monitoreo y despliegues azul-verde o canary con posibilidad de reversión.")
-subtitulo("Conclusiones")
-p("El pipeline convirtió los criterios de calidad en verificaciones repetibles: 28 pruebas aprobadas, 99 % de cobertura, controles estáticos y de seguridad satisfactorios, empaquetado y validación de staging. La dependencia vulnerable y la mutación del cálculo demostraron que una falla bloquea la entrega hasta su corrección.")
-p("El principal aprendizaje es que CI/CD exige diseño modular, evidencias y mejora continua. La automatización acelera las entregas, pero la promoción a producción debe mantener controles proporcionales al riesgo (Corporación Universitaria Tecnológica del Oriente, 2026a).")
+    ["Práctica", "Aplicación"],
+    ["Pipeline como código", "Workflow YAML versionado con la aplicación."],
+    ["Puertas bloqueantes", "Pruebas, cobertura y auditoría antes de staging."],
+    ["Artefactos trazables", "Paquete y evidencias asociados al commit."],
+    ["Seguridad", "RLS, privilegios mínimos y secretos fuera de Git."],
+    ["Mejora continua", "Defectos corregidos y verificación repetida."],
+], [5.0 * cm, 11.1 * cm])
+subtitulo("Trabajo futuro")
+p("Se recomienda añadir pruebas end-to-end, protección de la rama principal, monitoreo y procedimientos de reversión. La automatización apoya el criterio del equipo, pero no lo reemplaza; DevOps combina cultura, colaboración y herramientas (Davis & Daniels, 2016).")
+p("En síntesis, CI/CD redujo las actividades manuales propensas a error y proporcionó evidencia objetiva para decidir si una versión podía avanzar. El aprendizaje principal es que la velocidad de entrega solo es útil cuando está acompañada por calidad, seguridad y trazabilidad (Corporación Universitaria Tecnológica del Oriente, 2026a).")
 salto()
 
 # 15
@@ -535,7 +513,9 @@ p("Corporación Universitaria Tecnológica del Oriente. (2026b). <i>Guía de apr
 p("Davis, J., & Daniels, K. (2016). <i>Effective DevOps: Building a culture of collaboration, affinity, and tooling at scale</i>. O’Reilly Media.", ref_style)
 p("Smart, J. F. (2011). <i>Jenkins: The definitive guide</i>. O’Reilly Media.", ref_style)
 subtitulo("Material complementario entregado")
-p("El archivo ZIP incluye el código fuente, las pruebas, la configuración de GitHub Actions, el Dockerfile y las evidencias de ejecución en formatos JSON, XML y registros de consola.")
+p("El repositorio y el archivo ZIP incluyen el código Node.js, las pruebas, el esquema SQL, el workflow de GitHub Actions, las capturas y los archivos JSON de evidencia. El informe no contiene contraseñas, tokens ni claves privadas.")
+subtitulo("Repositorio")
+p("https://github.com/einerp/AA2-Pipeline-SistemaRestaurante", small)
 
 
 def numero_pagina(canvas, doc):
@@ -549,7 +529,7 @@ def numero_pagina(canvas, doc):
 doc = SimpleDocTemplate(
     str(SALIDA), pagesize=A4, rightMargin=2.54 * cm, leftMargin=2.54 * cm,
     topMargin=2.54 * cm, bottomMargin=2.54 * cm,
-    title="AA2 — Construcción de un Pipeline para un Sistema de Restaurante",
+    title="AA2 — Pipeline CI/CD para Mesa Lista",
     author="Einer Plaza Prasca", subject="Gestión del Software — CI/CD",
 )
 doc.build(story, onFirstPage=numero_pagina, onLaterPages=numero_pagina)

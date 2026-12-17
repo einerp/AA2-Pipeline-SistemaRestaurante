@@ -15,11 +15,15 @@ El repositorio incorpora un pipeline de GitHub Actions que ejecuta pruebas, cobe
 
 - Registro e inicio de sesión con Supabase Auth.
 - Cierre de sesión y protección de datos por usuario.
-- Creación, edición y eliminación de categorías.
-- Creación, edición y eliminación de productos con precio, IVA e inventario.
-- Carrito POS con cantidades, subtotal, impuestos y total.
+- **Resumen operativo** con ventas, estado de mesas, comandas activas y accesos rápidos.
+- **Gestión de mesas** por zona, capacidad y estado (`disponible`, `ocupada`, `reservada`).
+- **Comandas y cocina** con flujo de preparación (`pendiente` → `en_preparacion` → `listo` → `entregado`) y paso directo a caja.
+- Creación, edición y eliminación de **categorías** y **productos** con precio, IVA e inventario.
+- **Directorio de clientes** con selección rápida en el punto de venta.
+- **Carrito POS** con cantidades, subtotal, impuestos y envío a comanda o facturación directa.
 - Facturación transaccional y descuento automático de existencias.
-- Historial de facturas y comprobante imprimible.
+- Historial de **facturas** y comprobante imprimible.
+- **Reportes y cierre** con ticket promedio, productos más vendidos, alertas de bajo stock, impresión de cierre y exportación CSV.
 - Diseño adaptable a equipos de escritorio y dispositivos móviles.
 
 ## Arquitectura
@@ -39,12 +43,15 @@ El repositorio incorpora un pipeline de GitHub Actions que ejecuta pruebas, cobe
 
 ```text
 src/
+  lib/format.js           Formato de fechas y escape seguro HTML
   lib/pos.js              Reglas de negocio del POS
+  lib/restaurante.js      Lógica de mesas, comandas y reportes
   lib/supabase.js         Cliente y acceso a Supabase
+  views/modulos.js        Vistas y formularios de Mesas, Comandas, Clientes y Reportes
   main.js                 Interfaz y flujos de la aplicación
   styles.css              Presentación adaptable
 supabase/schema.sql       Tablas, RLS, permisos y RPC transaccional
-tests/node/pos.test.js    Pruebas unitarias de las reglas POS
+tests/node/               Pruebas unitarias de POS y módulos del restaurante
 scripts/                  Comprobaciones y carga de datos demostrativos
 docs/evidencias/          Evidencias técnicas del proyecto
 .github/workflows/        Pipeline CI/CD
@@ -164,7 +171,7 @@ Después de cambiar variables, vuelva a desplegar para incorporarlas al paquete.
 
 ## Base de datos y seguridad
 
-El esquema crea las tablas `categorias`, `productos`, `facturas` y `detalle_factura`. Las políticas RLS exigen que `auth.uid()` coincida con `usuario_id`. La función `crear_factura` valida el usuario autenticado, comprueba productos y existencias, calcula los importes, inserta cabecera y detalles, y descuenta inventario dentro de una única transacción.
+El esquema crea las tablas `categorias`, `productos`, `facturas`, `detalle_factura`, `mesas`, `clientes`, `comandas` y `detalle_comanda` de forma idempotente (segura para volver a ejecutarse en el SQL Editor). Las políticas RLS exigen que `auth.uid()` coincida con `usuario_id`. La función `crear_factura` valida el usuario autenticado, comprueba productos y existencias, calcula los importes, inserta cabecera y detalles, y descuenta inventario dentro de una única transacción.
 
 Los permisos del rol `authenticated` permiten únicamente las operaciones necesarias sobre el esquema y las tablas; RLS sigue limitando las filas visibles para cada cuenta.
 

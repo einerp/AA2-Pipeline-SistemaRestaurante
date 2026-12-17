@@ -1,0 +1,162 @@
+import { calcularTotales, redondear } from './pos.js';
+
+export const ESTADOS_MESA = {
+  disponible: { etiqueta: 'Disponible', clase: '' },
+  ocupada: { etiqueta: 'Ocupada', clase: 'occupied' },
+  reservada: { etiqueta: 'Reservada', clase: 'reserved' },
+};
+
+export const ESTADOS_COMANDA = {
+  pendiente: { etiqueta: 'Pendiente', siguiente: 'en_preparacion', accion: 'Iniciar cocina' },
+  en_preparacion: { etiqueta: 'En cocina', siguiente: 'listo', accion: 'Marcar lista' },
+  listo: { etiqueta: 'Lista', siguiente: 'entregado', accion: 'Entregar' },
+  entregado: { etiqueta: 'Entregada', siguiente: null, accion: null },
+  facturada: { etiqueta: 'Facturada', siguiente: null, accion: null },
+  cancelada: { etiqueta: 'Cancelada', siguiente: null, accion: null },
+};
+
+export function resumenMesas(mesas) {
+  if (!Array.isArray(mesas)) throw new TypeError('Las mesas deben ser una lista.');
+  return mesas.reduce(
+    (acc, mesa) => {
+      acc.total += 1;
+      acc.capacidadTotal += Number(mesa.capacidad) || 0;
+      if (mesa.estado === 'disponible') acc.disponibles += 1;
+      else if (mesa.estado === 'ocupada') acc.ocupadas += 1;
+      else if (mesa.estado === 'reservada') acc.reservadas += 1;
+      return acc;
+    },
+    { total: 0, disponibles: 0, ocupadas: 0, reservadas: 0, capacidadTotal: 0 },
+  );
+}
+
+export function siguienteEstadoComanda(estadoActual) {
+  const info = ESTADOS_COMANDA[estadoActual];
+  if (!info || !info.siguiente) return null;
+  return info.siguiente;
+}
+
+export function prepararComanda(items, datos = {}) {
+  if (!Array.isArray(items) || !items.length) {
+    throw new RangeError('Agregue al menos un producto a la comanda.');
+  }
+  const mesaNombre = datos.mesa_nombre?.trim() || 'Para llevar';
+  const clienteNombre = datos.cliente_nombre?.trim() || 'Consumidor final';
+  const clienteDocumento = datos.cliente_documento?.trim() || '222222222222';
+  const detalles = items.map((item) => {
+    const cantidad = Number(item.cantidad);
+    const precio = Number(item.precio);
+    if (!item.producto_id) throw new TypeError('Producto no válido en la comanda.');
+    if (!Number.isInteger(cantidad) || cantidad < 1) throw new RangeError('La cantidad debe ser un entero positivo.');
+    if (!Number.isFinite(precio) || precio < 0) throw new RangeError('El precio del producto no es válido.');
+    return {
+      producto_id: item.producto_id,
+      producto_nombre: item.nombre,
+      cantidad,
+      precio_unitario: precio,
+      subtotal: redondear(cantidad * precio),
+    };
+  });
+  return {
+    cabecera: {
+      mesa_id: datos.mesa_id || null,
+      mesa_nombre: mesaNombre,
+      cliente_nombre: clienteNombre,
+      cliente_documento: clienteDocumento,
+      notas: datos.notas?.trim() || null,
+      estado: 'pendiente',
+    },
+    detalles,
+    totales: calcularTotales(items),
+  };
+}
+
+export function comandaACarrito(comanda, productos) {
+  if (!comanda || !Array.isArray(comanda.detalle_comanda) || !comanda.detalle_comanda.length) {
+    throw new RangeError('La comanda no tiene productos para facturar.');
+  }
+  if (!Array.isArray(productos)) throw new TypeError('El catálogo de productos debe ser una lista.');
+  return comanda.detalle_comanda.map((detalle) => {
+    const producto = productos.find((p) => p.id === detalle.producto_id);
+    if (!producto || !producto.activo) {
+      throw new RangeError(`El producto "${detalle.producto_nombre}" ya no está disponible.`);
+    }
+    if (producto.stock < detalle.cantidad) {
+      throw new RangeError(`Inventario insuficiente para "${producto.nombre}" (${producto.stock} und.).`);
+    }
+    return {
+      producto_id: producto.id,
+      nombre: producto.nombre,
+      precio: Number(producto.precio),
+      cantidad: Number(detalle.cantidad),
+      stock: producto.stock,
+    };
+  });
+}
+
+export function calcularMetricasVentas(facturas) {
+  if (!Array.isArray(facturas)) throw new TypeError('Las facturas deben ser una lista.');
+  if (!facturas.length) {
+    return { cantidad: 0, subtotal: 0, impuesto: 0, total: 0, ticketPromedio: 0 };
+  }
+  const acumulado = facturas.reduce(
+    (acc, f) => ({
+      subtotal: acc.subtotal + (Number(f.subtotal) || 0),
+      impuesto: acc.impuesto + (Number(f.impuesto) || 0),
+      total: acc.total + (Number(f.total) || 0),
+    }),
+    { subtotal: 0, impuesto: 0, total: 0 },
+  );
+  return {
+    cantidad: facturas.length,
+    subtotal: redondear(acumulado.subtotal),
+    impuesto: redondear(acumulado.impuesto),
+    total: redondear(acumulado.total),
+    ticketPromedio: redondear(acumulado.total / facturas.length),
+  };
+}
+
+export function productosMasVendidos(facturas, limite = 5) {
+  if (!Array.isArray(facturas)) throw new TypeError('Las facturas deben ser una lista.');
+  const mapa = new Map();
+  for (const factura of facturas) {
+    for (const item of factura.detalle_factura || []) {
+      const clave = item.producto_id || item.producto_nombre;
+      const actual = mapa.get(clave) || { nombre: item.producto_nombre, cantidad: 0, ingresos: 0 };
+      actual.cantidad += Number(item.cantidad) || 0;
+      actual.ingresos = redondear(actual.ingresos + (Number(item.subtotal) || 0));
+      mapa.set(clave, actual);
+    }
+  }
+  return [...mapa.values()]
+    .sort((a, b) => b.cantidad - a.cantidad || b.ingresos - a.ingresos)
+    .slice(0, limite);
+}
+
+export function productosBajoStock(productos, umbral = 5) {
+  if (!Array.isArray(productos)) throw new TypeError('Los productos deben ser una lista.');
+  return productos
+    .filter((p) => p.activo !== false && Number(p.stock) <= umbral)
+    .sort((a, b) => a.stock - b.stock);
+}
+
+function escaparCeldaCSV(valor) {
+  const texto = String(valor ?? '');
+  const seguro = /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto;
+  return `"${seguro.replace(/"/g, '""')}"`;
+}
+
+export function generarCSVFacturas(facturas) {
+  if (!Array.isArray(facturas)) throw new TypeError('Las facturas deben ser una lista.');
+  const encabezado = ['Numero', 'Fecha', 'Cliente', 'Documento', 'Subtotal', 'IVA', 'Total'].join(',');
+  const filas = facturas.map((f) => [
+    f.numero,
+    f.creado_en,
+    f.cliente_nombre,
+    f.cliente_documento,
+    redondear(f.subtotal),
+    redondear(f.impuesto),
+    redondear(f.total),
+  ].map(escaparCeldaCSV).join(','));
+  return [encabezado, ...filas].join('\n');
+}
