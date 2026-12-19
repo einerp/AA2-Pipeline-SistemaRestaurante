@@ -23,7 +23,9 @@ El repositorio incorpora un pipeline de GitHub Actions que ejecuta pruebas, cobe
 - **Carrito POS** con cantidades, subtotal, impuestos y envío a comanda o facturación directa.
 - Facturación transaccional y descuento automático de existencias.
 - Historial de **facturas** y comprobante imprimible.
+- **Contabilidad y caja** con ingresos automáticos por ventas POS, registro de egresos, balance neto y exportación CSV.
 - **Reportes y cierre** con ticket promedio, productos más vendidos, alertas de bajo stock, impresión de cierre y exportación CSV.
+- **App móvil Flutter** en `mobile/` para comandas, mesas y menú/caja conectada al mismo Supabase y preparada para parches OTA con Shorebird (la contabilidad se gestiona exclusivamente desde la web).
 - Diseño adaptable a equipos de escritorio y dispositivos móviles.
 
 ## Arquitectura
@@ -53,6 +55,7 @@ src/
 supabase/schema.sql       Tablas, RLS, permisos y RPC transaccional
 tests/node/               Pruebas unitarias de POS y módulos del restaurante
 scripts/                  Comprobaciones y carga de datos demostrativos
+mobile/                   Aplicación móvil Flutter (comandas, mesas y menú)
 docs/evidencias/          Evidencias técnicas del proyecto
 .github/workflows/        Pipeline CI/CD
 ```

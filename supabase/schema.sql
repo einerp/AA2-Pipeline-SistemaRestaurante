@@ -97,6 +97,21 @@ create table if not exists public.ml_detalle_comanda (
   subtotal numeric(12,2) not null check (subtotal >= 0)
 );
 
+create table if not exists public.ml_movimientos_contables (
+  id uuid primary key default gen_random_uuid(),
+  usuario_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  tipo text not null check (tipo in ('ingreso', 'egreso')),
+  categoria text not null check (char_length(categoria) between 2 and 60),
+  concepto text not null check (char_length(concepto) between 2 and 120),
+  monto numeric(12,2) not null check (monto > 0),
+  metodo_pago text not null default 'efectivo' check (metodo_pago in ('efectivo', 'transferencia', 'tarjeta', 'otro')),
+  referencia text check (referencia is null or char_length(referencia) <= 60),
+  factura_id uuid references public.ml_facturas(id) on delete set null,
+  fecha timestamptz not null default now(),
+  notas text check (notas is null or char_length(notas) <= 240),
+  creado_en timestamptz not null default now()
+);
+
 create index if not exists ml_categorias_usuario_idx on public.ml_categorias (usuario_id);
 create index if not exists ml_productos_usuario_categoria_idx on public.ml_productos (usuario_id, categoria_id);
 create index if not exists ml_facturas_usuario_fecha_idx on public.ml_facturas (usuario_id, creado_en desc);
@@ -105,6 +120,7 @@ create index if not exists ml_mesas_usuario_idx on public.ml_mesas (usuario_id, 
 create index if not exists ml_clientes_usuario_idx on public.ml_clientes (usuario_id, nombre);
 create index if not exists ml_comandas_usuario_fecha_idx on public.ml_comandas (usuario_id, creado_en desc);
 create index if not exists ml_detalle_comanda_idx on public.ml_detalle_comanda (comanda_id);
+create index if not exists ml_movimientos_contables_usuario_fecha_idx on public.ml_movimientos_contables (usuario_id, fecha desc);
 
 alter table public.ml_categorias enable row level security;
 alter table public.ml_productos enable row level security;
@@ -114,6 +130,7 @@ alter table public.ml_mesas enable row level security;
 alter table public.ml_clientes enable row level security;
 alter table public.ml_comandas enable row level security;
 alter table public.ml_detalle_comanda enable row level security;
+alter table public.ml_movimientos_contables enable row level security;
 
 drop policy if exists "Cada usuario gestiona sus ml_categorias" on public.ml_categorias;
 create policy "Cada usuario gestiona sus ml_categorias" on public.ml_categorias
@@ -155,6 +172,11 @@ create policy "Cada usuario gestiona su ml_detalle_comanda" on public.ml_detalle
   for all to authenticated using ((select auth.uid()) = usuario_id)
   with check ((select auth.uid()) = usuario_id);
 
+drop policy if exists "Cada usuario gestiona sus ml_movimientos_contables" on public.ml_movimientos_contables;
+create policy "Cada usuario gestiona sus ml_movimientos_contables" on public.ml_movimientos_contables
+  for all to authenticated using ((select auth.uid()) = usuario_id)
+  with check ((select auth.uid()) = usuario_id);
+
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on table
   public.ml_categorias,
@@ -164,7 +186,8 @@ grant select, insert, update, delete on table
   public.ml_mesas,
   public.ml_clientes,
   public.ml_comandas,
-  public.ml_detalle_comanda
+  public.ml_detalle_comanda,
+  public.ml_movimientos_contables
 to authenticated;
 
 -- Migra datos previos de las tablas legacy UUID de Mesa Lista si existen.
@@ -255,6 +278,20 @@ begin
     values (v_factura.id, v_producto.id, v_producto.nombre, v_cantidad, v_producto.precio, round(v_producto.precio * v_cantidad, 2));
     update public.ml_productos set stock = stock - v_cantidad where id = v_producto.id;
   end loop;
+
+  insert into public.ml_movimientos_contables (
+    usuario_id, tipo, categoria, concepto, monto, metodo_pago, referencia, factura_id, fecha
+  ) values (
+    v_factura.usuario_id,
+    'ingreso',
+    'Ventas POS',
+    'Factura #' || v_factura.numero || ' · ' || v_factura.cliente_nombre,
+    v_factura.total,
+    'efectivo',
+    'FAC-' || v_factura.numero,
+    v_factura.id,
+    v_factura.creado_en
+  );
 
   return v_factura;
 end;

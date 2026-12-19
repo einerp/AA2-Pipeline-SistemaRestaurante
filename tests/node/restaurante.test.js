@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calcularMetricasVentas,
+  calcularResumenContable,
   comandaACarrito,
+  generarCSVContabilidad,
   generarCSVFacturas,
   prepararComanda,
+  prepararMovimientoContable,
   productosBajoStock,
   productosMasVendidos,
   resumenMesas,
@@ -89,4 +92,35 @@ test('genera CSV de facturas protegiendo fórmulas', () => {
   const lineas = csv.split('\n');
   assert.equal(lineas.length, 2);
   assert.match(lineas[1], /"'=CMD\(\)"/);
+});
+
+test('calcula resumen contable y valida movimientos', () => {
+  const resumen = calcularResumenContable([
+    { tipo: 'ingreso', monto: 120000 },
+    { tipo: 'egreso', monto: 45000 },
+    { tipo: 'ingreso', monto: 10000 },
+  ]);
+  assert.deepEqual(resumen, {
+    ingresos: 130000,
+    egresos: 45000,
+    cantidadIngresos: 2,
+    cantidadEgresos: 1,
+    balance: 85000,
+    totalMovimientos: 3,
+  });
+
+  const mov = prepararMovimientoContable({
+    tipo: 'egreso',
+    categoria: 'Insumos y cocina',
+    concepto: 'Compra de arroz y aceite',
+    monto: '35000',
+    metodo_pago: 'transferencia',
+  });
+  assert.equal(mov.monto, 35000);
+  assert.equal(mov.metodo_pago, 'transferencia');
+  assert.throws(() => prepararMovimientoContable({ tipo: 'otro', categoria: 'X', concepto: 'Y', monto: 100 }), /ingreso o egreso/);
+  assert.throws(() => prepararMovimientoContable({ tipo: 'egreso', categoria: 'Insumos', concepto: 'Compra', monto: 0 }), /mayor que cero/);
+
+  const csv = generarCSVContabilidad([{ fecha: '2026-12-01', ...mov }]);
+  assert.equal(csv.split('\n').length, 2);
 });

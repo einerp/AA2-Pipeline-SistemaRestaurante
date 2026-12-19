@@ -1,9 +1,11 @@
 import { escapar, fecha } from '../lib/format.js';
 import { formatoCOP } from '../lib/pos.js';
 import {
+  CATEGORIAS_CONTABLES,
   ESTADOS_COMANDA,
   ESTADOS_MESA,
   calcularMetricasVentas,
+  calcularResumenContable,
   productosBajoStock,
   productosMasVendidos,
   resumenMesas,
@@ -19,7 +21,7 @@ function estadoVacio(icono, titulo, texto, accionAttr = '', boton = '') {
 
 export function avisoSqlPendiente(sqlPendiente) {
   if (!sqlPendiente) return '';
-  return `<div class="alert alert-warning d-flex align-items-start gap-2 mb-4" role="alert"><i class="bi bi-database-exclamation fs-5"></i><div><strong>Migración SQL pendiente en Supabase:</strong> Ejecute el archivo actualizado <code>supabase/schema.sql</code> en el SQL Editor de su proyecto para activar la persistencia de Mesas, Comandas y Clientes.</div></div>`;
+  return `<div class="alert alert-warning d-flex align-items-start gap-2 mb-4" role="alert"><i class="bi bi-database-exclamation fs-5"></i><div><strong>Migración SQL pendiente en Supabase:</strong> Ejecute el archivo actualizado <code>supabase/schema.sql</code> en el SQL Editor de su proyecto para activar la persistencia de Mesas, Comandas, Clientes y Contabilidad.</div></div>`;
 }
 
 export function vistaMesas(estado) {
@@ -188,5 +190,46 @@ export function formularioComanda(estado, mesaPreseleccionada = '') {
     <p class="form-label mb-2">Seleccione cantidades del menú</p>
     ${activos.length ? `<div class="comanda-selector">${activos.map((p) => `<div class="comanda-selector-row"><div><strong>${escapar(p.nombre)}</strong><small class="d-block text-secondary">${formatoCOP(p.precio)} · ${p.stock} disp.</small></div><input class="form-control form-control-sm text-center" style="width:84px" type="number" min="0" max="${p.stock}" step="1" value="0" name="qty_${p.id}" aria-label="Cantidad de ${escapar(p.nombre)}"></div>`).join('')}</div>` : '<div class="alert alert-warning mb-0">No hay productos activos con inventario disponible.</div>'}
     <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit" ${activos.length ? '' : 'disabled'}><i class="bi bi-fire"></i>Enviar a cocina</button></div>
+  </form>`;
+}
+
+export function vistaContabilidad(estado) {
+  const filtro = estado.filtroContabilidad || 'todos';
+  const movimientos = estado.movimientos || [];
+  const resumen = calcularResumenContable(movimientos);
+  const filtrados = filtro === 'todos' ? movimientos : movimientos.filter((m) => m.tipo === filtro);
+  const disabled = estado.sqlPendiente ? 'disabled' : '';
+
+  return `${encabezadoVista(
+    { titulo: 'Contabilidad y caja', texto: 'Controle ingresos de ventas, otros ingresos, gastos operativos y balance neto.' },
+    `<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="exportar-contabilidad-csv" ${movimientos.length ? '' : 'disabled'}><i class="bi bi-download"></i>Exportar CSV</button><button class="btn btn-primary-brand" data-action="nuevo-movimiento" ${disabled}><i class="bi bi-plus-lg"></i>Registrar movimiento</button></div>`,
+  )}
+  ${avisoSqlPendiente(estado.sqlPendiente)}
+  <section class="metrics-grid" aria-label="Balance contable">
+    <article class="metric-card metric-featured"><div class="metric-icon"><i class="bi bi-wallet2"></i></div><span>Balance neto</span><strong>${formatoCOP(resumen.balance)}</strong><small>${resumen.totalMovimientos} movimientos registrados</small></article>
+    <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-arrow-down-left-circle"></i></div><span>Total ingresos</span><strong class="text-success">${formatoCOP(resumen.ingresos)}</strong><small>${resumen.cantidadIngresos} registros (incluye POS)</small></article>
+    <article class="metric-card"><div class="metric-icon"><i class="bi bi-arrow-up-right-circle"></i></div><span>Total egresos</span><strong class="text-danger">${formatoCOP(resumen.egresos)}</strong><small>${resumen.cantidadEgresos} gastos operativos</small></article>
+  </section>
+  <div class="category-filters" aria-label="Filtrar movimientos">
+    <button class="filter-chip ${filtro === 'todos' ? 'active' : ''}" data-action="filtrar-movimiento" data-id="todos">Todos</button>
+    <button class="filter-chip ${filtro === 'ingreso' ? 'active' : ''}" data-action="filtrar-movimiento" data-id="ingreso">Ingresos</button>
+    <button class="filter-chip ${filtro === 'egreso' ? 'active' : ''}" data-action="filtrar-movimiento" data-id="egreso">Egresos</button>
+  </div>
+  <section class="panel">${filtrados.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Fecha</th><th>Tipo</th><th>Categoría y concepto</th><th>Método</th><th class="text-end">Monto</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtrados.map((m) => `<tr><td>${fecha(m.fecha || m.creado_en)}</td><td><span class="state-pill ${m.tipo === 'egreso' ? 'inactive' : ''}">${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}</span></td><td><strong>${escapar(m.concepto)}</strong><small class="d-block text-secondary">${escapar(m.categoria)}${m.referencia ? ` · Ref. ${escapar(m.referencia)}` : ''}</small></td><td class="text-capitalize">${escapar(m.metodo_pago)}</td><td class="text-end amount ${m.tipo === 'ingreso' ? 'text-success' : 'text-danger'}">${m.tipo === 'ingreso' ? '+' : '-'}${formatoCOP(m.monto)}</td><td class="text-end"><button class="btn btn-sm btn-light text-danger" data-action="eliminar-movimiento" data-id="${m.id}" aria-label="Eliminar ${escapar(m.concepto)}"><i class="bi bi-trash3"></i></button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('journal-check', 'Sin movimientos contables', 'Al facturar en el POS se registran ingresos automáticamente, o agregue ingresos/gastos manuales.', estado.sqlPendiente ? '' : 'data-action="nuevo-movimiento"', 'Registrar movimiento')}</section>`;
+}
+
+export function formularioMovimiento() {
+  const categorias = [...new Set([...CATEGORIAS_CONTABLES.ingreso, ...CATEGORIAS_CONTABLES.egreso])];
+  return `<form data-form="movimiento" novalidate>
+    <div class="row g-3">
+      <div class="col-md-6"><label for="mov-tipo" class="form-label">Tipo</label><select class="form-select" id="mov-tipo" name="tipo" required><option value="egreso">Egreso (gasto / compra)</option><option value="ingreso">Ingreso adicional</option></select></div>
+      <div class="col-md-6"><label for="mov-metodo" class="form-label">Método de pago</label><select class="form-select" id="mov-metodo" name="metodo_pago" required><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option></select></div>
+      <div class="col-md-6"><label for="mov-categoria" class="form-label">Categoría contable</label><input class="form-control" id="mov-categoria" name="categoria" list="lista-cat-contable" minlength="2" maxlength="60" required placeholder="Ej. Insumos y cocina"><datalist id="lista-cat-contable">${categorias.map((c) => `<option value="${escapar(c)}">`).join('')}</datalist></div>
+      <div class="col-md-6"><label for="mov-monto" class="form-label">Monto COP</label><input class="form-control" id="mov-monto" name="monto" type="number" min="1" step="0.01" required placeholder="50000"></div>
+      <div class="col-12"><label for="mov-concepto" class="form-label">Concepto</label><input class="form-control" id="mov-concepto" name="concepto" minlength="2" maxlength="120" required placeholder="Ej. Compra de verduras y proteínas"></div>
+      <div class="col-md-6"><label for="mov-referencia" class="form-label">Referencia / Soporte</label><input class="form-control" id="mov-referencia" name="referencia" maxlength="60" placeholder="Opcional: Recibo #12"></div>
+      <div class="col-md-6"><label for="mov-notas" class="form-label">Notas</label><input class="form-control" id="mov-notas" name="notas" maxlength="240" placeholder="Detalle adicional"></div>
+    </div>
+    <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar movimiento</button></div>
   </form>`;
 }

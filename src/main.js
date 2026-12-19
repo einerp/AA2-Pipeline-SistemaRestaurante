@@ -9,8 +9,10 @@ import { cargarDatos, supabase, supabaseConfigurado } from './lib/supabase.js';
 import { escapar, fecha } from './lib/format.js';
 import {
   comandaACarrito,
+  generarCSVContabilidad,
   generarCSVFacturas,
   prepararComanda,
+  prepararMovimientoContable,
   resumenMesas,
   siguienteEstadoComanda,
 } from './lib/restaurante.js';
@@ -19,8 +21,10 @@ import {
   formularioCliente,
   formularioComanda,
   formularioMesa,
+  formularioMovimiento,
   vistaClientes,
   vistaComandas,
+  vistaContabilidad,
   vistaMesas,
   vistaReportes,
 } from './views/modulos.js';
@@ -36,11 +40,13 @@ const estado = {
   mesas: [],
   clientes: [],
   comandas: [],
+  movimientos: [],
   sqlPendiente: false,
   carrito: [],
   categoriaPos: 'todas',
   busqueda: '',
   filtroComanda: 'activas',
+  filtroContabilidad: 'todos',
   comandaActivaId: null,
   mesaPosId: '',
   clientePos: { nombre: 'Consumidor final', documento: '222222222222' },
@@ -56,6 +62,7 @@ const vistas = [
   ['productos', 'box-seam', 'Productos'],
   ['clientes', 'people', 'Clientes'],
   ['facturas', 'receipt', 'Facturas'],
+  ['contabilidad', 'journal-check', 'Contabilidad'],
   ['reportes', 'bar-chart-line', 'Reportes'],
 ];
 
@@ -177,6 +184,7 @@ function renderVista() {
   if (estado.vista === 'clientes') contenedor.innerHTML = vistaClientes(estado);
   if (estado.vista === 'pos') contenedor.innerHTML = vistaPOS();
   if (estado.vista === 'facturas') contenedor.innerHTML = vistaFacturas();
+  if (estado.vista === 'contabilidad') contenedor.innerHTML = vistaContabilidad(estado);
   if (estado.vista === 'reportes') contenedor.innerHTML = vistaReportes(estado);
 }
 
@@ -276,6 +284,16 @@ async function crearComandaEnSupabase(items, datos) {
     if (errorMesa) throw errorMesa;
   }
   return comanda;
+}
+
+function descargarCSV(nombreArchivo, contenido) {
+  const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = nombreArchivo;
+  enlace.click();
+  URL.revokeObjectURL(url);
 }
 
 async function refrescar(vista = estado.vista) {
@@ -388,15 +406,18 @@ document.addEventListener('click', async (event) => {
       window.print();
     }
     if (action === 'exportar-csv') {
-      const csv = generarCSVFacturas(estado.facturas);
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const enlace = document.createElement('a');
-      enlace.href = url;
-      enlace.download = `mesa-lista-ventas-${new Date().toISOString().slice(0, 10)}.csv`;
-      enlace.click();
-      URL.revokeObjectURL(url);
+      descargarCSV(`mesa-lista-ventas-${new Date().toISOString().slice(0, 10)}.csv`, generarCSVFacturas(estado.facturas));
       notificar('Reporte CSV descargado.');
+    }
+    if (action === 'exportar-contabilidad-csv') {
+      descargarCSV(`mesa-lista-contabilidad-${new Date().toISOString().slice(0, 10)}.csv`, generarCSVContabilidad(estado.movimientos));
+      notificar('Libro contable CSV descargado.');
+    }
+    if (action === 'nuevo-movimiento') abrirModal('Registrar movimiento contable', formularioMovimiento());
+    if (action === 'filtrar-movimiento') { estado.filtroContabilidad = id; renderVista(); }
+    if (action === 'eliminar-movimiento') {
+      const mov = estado.movimientos.find((m) => m.id === id);
+      if (confirm(`¿Eliminar el movimiento “${mov.concepto}”?`)) await ejecutar(() => supabase.from('ml_movimientos_contables').delete().eq('id', id), 'Movimiento eliminado.', 'contabilidad');
     }
     if (action === 'eliminar-categoria') {
       const categoria = estado.categorias.find((c) => c.id === id);
@@ -479,6 +500,10 @@ document.addEventListener('submit', async (event) => {
     if (form.dataset.form === 'cliente') {
       const valores = { nombre: datos.nombre.trim(), documento: datos.documento.trim(), telefono: datos.telefono.trim() || null, correo: datos.correo.trim() || null, notas: datos.notas.trim() || null };
       await ejecutar(() => form.dataset.id ? supabase.from('ml_clientes').update(valores).eq('id', form.dataset.id) : supabase.from('ml_clientes').insert(valores), 'Cliente guardado.', 'clientes');
+    }
+    if (form.dataset.form === 'movimiento') {
+      const valores = prepararMovimientoContable(datos);
+      await ejecutar(() => supabase.from('ml_movimientos_contables').insert(valores), 'Movimiento contable registrado.', 'contabilidad');
     }
     if (form.dataset.form === 'comanda') {
       const items = estado.productos

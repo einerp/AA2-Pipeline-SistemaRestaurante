@@ -160,3 +160,70 @@ export function generarCSVFacturas(facturas) {
   ].map(escaparCeldaCSV).join(','));
   return [encabezado, ...filas].join('\n');
 }
+
+export const CATEGORIAS_CONTABLES = {
+  ingreso: ['Ventas POS', 'Propinas', 'Domicilios', 'Eventos / Reservas', 'Aportes', 'Otros ingresos'],
+  egreso: ['Insumos y cocina', 'Nómina', 'Arriendo', 'Servicios públicos', 'Mantenimiento', 'Otros gastos'],
+};
+
+export function calcularResumenContable(movimientos) {
+  if (!Array.isArray(movimientos)) throw new TypeError('Los movimientos deben ser una lista.');
+  const resumen = movimientos.reduce(
+    (acc, mov) => {
+      const monto = Number(mov.monto) || 0;
+      if (mov.tipo === 'ingreso') {
+        acc.ingresos = redondear(acc.ingresos + monto);
+        acc.cantidadIngresos += 1;
+      } else if (mov.tipo === 'egreso') {
+        acc.egresos = redondear(acc.egresos + monto);
+        acc.cantidadEgresos += 1;
+      }
+      return acc;
+    },
+    { ingresos: 0, egresos: 0, cantidadIngresos: 0, cantidadEgresos: 0 },
+  );
+  return {
+    ...resumen,
+    balance: redondear(resumen.ingresos - resumen.egresos),
+    totalMovimientos: movimientos.length,
+  };
+}
+
+export function prepararMovimientoContable(datos = {}) {
+  const tipo = datos.tipo;
+  if (tipo !== 'ingreso' && tipo !== 'egreso') {
+    throw new RangeError('El tipo de movimiento debe ser ingreso o egreso.');
+  }
+  const categoria = datos.categoria?.trim();
+  const concepto = datos.concepto?.trim();
+  const monto = redondear(datos.monto);
+  if (!categoria || categoria.length < 2) throw new RangeError('La categoría contable es obligatoria.');
+  if (!concepto || concepto.length < 2) throw new RangeError('El concepto es obligatorio.');
+  if (!Number.isFinite(monto) || monto <= 0) throw new RangeError('El monto debe ser mayor que cero.');
+  const metodos = ['efectivo', 'transferencia', 'tarjeta', 'otro'];
+  const metodoPago = metodos.includes(datos.metodo_pago) ? datos.metodo_pago : 'efectivo';
+  return {
+    tipo,
+    categoria,
+    concepto,
+    monto,
+    metodo_pago: metodoPago,
+    referencia: datos.referencia?.trim() || null,
+    notas: datos.notas?.trim() || null,
+  };
+}
+
+export function generarCSVContabilidad(movimientos) {
+  if (!Array.isArray(movimientos)) throw new TypeError('Los movimientos deben ser una lista.');
+  const encabezado = ['Fecha', 'Tipo', 'Categoria', 'Concepto', 'Metodo', 'Referencia', 'Monto'].join(',');
+  const filas = movimientos.map((m) => [
+    m.fecha || m.creado_en,
+    m.tipo,
+    m.categoria,
+    m.concepto,
+    m.metodo_pago,
+    m.referencia || '',
+    redondear(m.monto),
+  ].map(escaparCeldaCSV).join(','));
+  return [encabezado, ...filas].join('\n');
+}
