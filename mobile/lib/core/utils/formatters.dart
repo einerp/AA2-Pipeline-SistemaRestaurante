@@ -23,4 +23,12 @@ class Formatters {
     final min = local.minute.toString().padLeft(2, '0');
     return '${local.day} ${meses[local.month - 1]} · $hora:$min';
   }
+
+  static String tiempoTranscurrido(DateTime dt, {DateTime? ahora}) {
+    final diff = (ahora ?? DateTime.now()).difference(dt.toLocal());
+    if (diff.inMinutes < 1) return 'Ahora';
+    if (diff.inMinutes < 60) return 'Hace ${diff.inMinutes} min';
+    if (diff.inHours < 24) return 'Hace ${diff.inHours} h';
+    return fechaCorta(dt);
+  }
 }

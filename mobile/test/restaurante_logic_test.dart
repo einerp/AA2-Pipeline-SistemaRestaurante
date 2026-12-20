@@ -80,9 +80,12 @@ void main() {
       ),
     );
 
-    expect(find.text('#12 · Mesa 3'), findsOneWidget);
-    expect(find.text('2x  Bandeja paisa'), findsOneWidget);
+    expect(find.text('#12'), findsOneWidget);
+    expect(find.text('Mesa 3'), findsOneWidget);
+    expect(find.text('2×'), findsOneWidget);
+    expect(find.text('Bandeja paisa'), findsOneWidget);
     expect(find.text('Sin cebolla'), findsOneWidget);
+    expect(find.text('Cocina'), findsOneWidget);
     await tester.tap(find.text('Iniciar cocina'));
     expect(avanzo, isTrue);
   });

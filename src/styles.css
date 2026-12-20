@@ -272,8 +272,21 @@ h1, h2 { letter-spacing: -0.035em; }
 .table-card-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 
 .comandas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 16px; }
-.comanda-card { display: flex; flex-direction: column; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 0 2px 6px rgb(23 63 53 / 0.04); }
+.comanda-card { display: flex; flex-direction: column; gap: 14px; padding: 20px; border: 1px solid var(--line); border-left: 4px solid var(--forest-700); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); transition: transform 180ms ease-out, box-shadow 180ms ease-out; }
+.comanda-card:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgb(23 63 53 / 0.1); }
+.comanda-card.card-estado-pendiente { border-left-color: oklch(68% 0.14 75); }
+.comanda-card.card-estado-en_preparacion { border-left-color: var(--coral-600); }
+.comanda-card.card-estado-listo { border-left-color: oklch(60% 0.14 150); }
+.comanda-card.card-estado-entregado { border-left-color: oklch(55% 0.12 240); }
+.comanda-card.card-estado-cancelada { border-left-color: var(--line); opacity: 0.82; }
 .comanda-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.comanda-stepper { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--canvas); }
+.step-node { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.step-node i { width: 10px; height: 10px; border-radius: 50%; background: var(--line); transition: transform 180ms ease-out, background-color 180ms ease-out; }
+.step-node.done i { background: var(--forest-700); }
+.step-node.current i { background: var(--coral-600); transform: scale(1.25); box-shadow: 0 0 0 4px oklch(64% 0.16 39 / 0.18); }
+.step-node span { font-size: 0.65rem; font-weight: 700; color: var(--ink-600); }
+.step-node.current span { color: var(--ink-900); font-weight: 800; }
 .comanda-badge { padding: 4px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 800; white-space: nowrap; background: var(--sage-100); color: var(--forest-900); }
 .comanda-badge.estado-pendiente { background: oklch(94% 0.07 75); color: oklch(42% 0.12 65); }
 .comanda-badge.estado-en_preparacion { background: oklch(94% 0.06 39); color: var(--coral-700); }
@@ -282,8 +295,18 @@ h1, h2 { letter-spacing: -0.035em; }
 .comanda-badge.estado-cancelada { background: oklch(93% 0.015 160); color: var(--ink-600); }
 .comanda-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; }
 .comanda-items li { display: flex; justify-content: space-between; gap: 8px; }
-.comanda-notes { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--canvas); color: var(--ink-600); font-size: 0.78rem; }
+.comanda-notes { margin: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid oklch(88% 0.07 80); background: oklch(97% 0.03 85); color: oklch(38% 0.08 65); font-size: 0.78rem; font-weight: 600; }
 .comanda-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--line); }
 .comanda-selector { max-height: 280px; overflow-y: auto; border: 1px solid var(--line); border-radius: 12px; }
 .comanda-selector-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .comanda-selector-row:last-child { border-bottom: 0; }
+
+/* Pulido visual Pro Max */
+.sidebar { background: linear-gradient(175deg, var(--forest-950), oklch(20% 0.045 166)); }
+.metric-featured { background: linear-gradient(145deg, var(--forest-950), var(--forest-900)); }
+.metric-card, .table-card, .panel { transition: transform 180ms ease-out, box-shadow 180ms ease-out; }
+.metric-card:hover, .table-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+.status-pill { padding: 6px 12px; border-radius: 20px; background: var(--sage-100); border: 1px solid oklch(86% 0.03 155); }
+.status-pill i { box-shadow: 0 0 0 3px oklch(65% 0.14 150 / 0.25); }
+.content-area > * { animation: fadeSlideUp 220ms ease-out; }
+@keyframes fadeSlideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }

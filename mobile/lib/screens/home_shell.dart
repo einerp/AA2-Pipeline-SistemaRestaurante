@@ -175,7 +175,16 @@ class _HomeShellState extends State<HomeShell> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text('Mesa Lista · ${titulos[_tabIndex]}'),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(titulos[_tabIndex]),
+                const Text(
+                  'Mesa Lista · Operación móvil',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white70),
+                ),
+              ],
+            ),
             actions: [
               IconButton(
                 tooltip: 'Sincronizar',

@@ -19,6 +19,17 @@ class MesasScreen extends StatelessWidget {
     required this.onNuevaMesa,
   });
 
+  Color _colorMesa(String estado) {
+    switch (estado) {
+      case 'ocupada':
+        return AppColors.coral600;
+      case 'reservada':
+        return const Color(0xFF2563EB);
+      default:
+        return AppColors.success;
+    }
+  }
+
   Future<void> _rotarEstado(BuildContext context, Mesa mesa) async {
     try {
       await controller.ejecutarAccion(() => service.rotarEstadoMesa(mesa));
@@ -36,58 +47,81 @@ class MesasScreen extends StatelessWidget {
     final mesas = controller.mesas;
     final disponibles = mesas.where((m) => m.estado == 'disponible').length;
     final ocupadas = mesas.where((m) => m.estado == 'ocupada').length;
+    final capacidadTotal = mesas.fold<int>(0, (s, m) => s + m.capacidad);
 
     return RefreshIndicator(
       onRefresh: controller.cargar,
       child: mesas.isEmpty
           ? ListView(
-              padding: const EdgeInsets.all(32),
+              padding: const EdgeInsets.all(28),
               children: [
-                const SizedBox(height: 60),
-                const Icon(Icons.table_restaurant_outlined, size: 54, color: AppColors.ink600),
-                const SizedBox(height: 12),
-                const Text(
-                  'Sin mesas registradas',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 16),
-                Center(
-                  child: FilledButton.icon(
-                    onPressed: onNuevaMesa,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Crear primera mesa'),
+                const SizedBox(height: 44),
+                AppCard(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.sage50,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Icon(
+                          Icons.table_restaurant_outlined,
+                          size: 38,
+                          color: AppColors.forest700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Sin mesas registradas',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Organice las mesas de su salón o terraza para asignar pedidos.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.ink600, fontSize: 13),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: onNuevaMesa,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Crear primera mesa'),
+                      ),
+                    ],
                   ),
                 ),
               ],
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
               children: [
                 Row(
                   children: [
                     Expanded(
                       child: MetricTile(
-                        titulo: 'Disponibles',
+                        titulo: 'Libres',
                         valor: '$disponibles',
                         subtitulo: 'De ${mesas.length} mesas',
                         icono: Icons.check_circle_outline,
-                        valorColor: AppColors.success,
+                        destacado: true,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: MetricTile(
                         titulo: 'Ocupadas',
                         valor: '$ocupadas',
-                        subtitulo: 'En servicio actual',
+                        subtitulo: '$capacidadTotal sillas tot.',
                         icono: Icons.table_bar,
                         valorColor: AppColors.coral700,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 ...mesas.map((m) {
                   final comandaActiva = controller.comandas
                       .where((c) => c.mesaId == m.id && c.esActiva)
@@ -95,59 +129,99 @@ class MesasScreen extends StatelessWidget {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 12),
                     child: AppCard(
+                      accentColor: _colorMesa(m.estado),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    m.zona.toUpperCase(),
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.ink600,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      m.zona.toUpperCase(),
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: 0.7,
+                                        color: AppColors.ink600,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    m.nombre,
-                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                                  ),
-                                ],
+                                    Text(
+                                      m.nombre,
+                                      style: const TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.ink900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                               EstadoBadge.mesa(m.estado),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          Row(
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 6,
                             children: [
-                              const Icon(Icons.people_outline, size: 16, color: AppColors.ink600),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${m.capacidad} personas',
-                                style: const TextStyle(fontSize: 13, color: AppColors.ink600),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.people_outline, size: 16, color: AppColors.ink600),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    '${m.capacidad} comensales',
+                                    style: const TextStyle(fontSize: 13, color: AppColors.ink600),
+                                  ),
+                                ],
                               ),
-                              if (comandaActiva != null) ...[
-                                const SizedBox(width: 14),
-                                const Icon(Icons.local_fire_department, size: 16, color: AppColors.coral600),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Comanda #${comandaActiva.numero}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.coral700,
+                              if (comandaActiva != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.coral50,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.local_fire_department,
+                                        size: 14,
+                                        color: AppColors.coral600,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Comanda #${comandaActiva.numero}',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.coral700,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
                             ],
                           ),
                           if (m.nota != null && m.nota!.isNotEmpty) ...[
                             const SizedBox(height: 8),
-                            Text(m.nota!, style: const TextStyle(fontSize: 12, color: AppColors.ink600)),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                              decoration: BoxDecoration(
+                                color: AppColors.canvas,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                m.nota!,
+                                style: const TextStyle(fontSize: 12, color: AppColors.ink600),
+                              ),
+                            ),
                           ],
                           const SizedBox(height: 12),
                           Row(

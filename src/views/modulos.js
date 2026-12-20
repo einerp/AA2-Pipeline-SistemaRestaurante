@@ -91,7 +91,10 @@ export function vistaComandas(estado) {
     const info = ESTADOS_COMANDA[c.estado] || ESTADOS_COMANDA.pendiente;
     const total = (c.detalle_comanda || []).reduce((s, d) => s + Number(d.subtotal || 0), 0);
     const puedeFacturar = !['facturada', 'cancelada'].includes(c.estado);
-    return `<article class="comanda-card">
+    const pasos = ['pendiente', 'en_preparacion', 'listo', 'entregado'];
+    const pasoActual = c.estado === 'facturada' ? 3 : pasos.indexOf(c.estado);
+    const etiquetasPaso = ['Pendiente', 'Cocina', 'Lista', 'Entregada'];
+    return `<article class="comanda-card card-estado-${c.estado}">
       <div class="comanda-head">
         <div>
           <span class="invoice-number fw-bold">#${c.numero} · ${escapar(c.mesa_nombre)}</span>
@@ -99,6 +102,7 @@ export function vistaComandas(estado) {
         </div>
         <span class="comanda-badge estado-${c.estado}">${info.etiqueta}</span>
       </div>
+      ${pasoActual >= 0 ? `<div class="comanda-stepper" aria-label="Progreso de comanda">${etiquetasPaso.map((nombrePaso, idx) => `<div class="step-node ${idx <= pasoActual ? 'done' : ''} ${idx === pasoActual ? 'current' : ''}"><i></i><span>${nombrePaso}</span></div>`).join('')}</div>` : ''}
       <ul class="comanda-items">
         ${(c.detalle_comanda || []).map((d) => `<li><span><strong>${d.cantidad}x</strong> ${escapar(d.producto_nombre)}</span><span>${formatoCOP(d.subtotal)}</span></li>`).join('')}
       </ul>

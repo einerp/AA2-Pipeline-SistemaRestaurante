@@ -20,12 +20,46 @@ class ComandaCard extends StatelessWidget {
     this.onCancelar,
   });
 
+  Color _accentPorEstado(String estado) {
+    switch (estado) {
+      case 'pendiente':
+        return const Color(0xFFD97706);
+      case 'en_preparacion':
+        return AppColors.coral600;
+      case 'listo':
+        return AppColors.success;
+      case 'entregado':
+        return const Color(0xFF2563EB);
+      default:
+        return AppColors.line;
+    }
+  }
+
+  int _pasoActual(String estado) {
+    switch (estado) {
+      case 'pendiente':
+        return 0;
+      case 'en_preparacion':
+        return 1;
+      case 'listo':
+        return 2;
+      case 'entregado':
+      case 'facturada':
+        return 3;
+      default:
+        return -1;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final etiquetaEstado = ComandaLogica.etiquetas[comanda.estado] ?? comanda.estado;
     final textoAvanzar = ComandaLogica.textoAccion[comanda.estado];
+    final paso = _pasoActual(comanda.estado);
 
     return AppCard(
+      accentColor: _accentPorEstado(comanda.estado),
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -36,41 +70,96 @@ class ComandaCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '#${comanda.numero} · ${comanda.mesaNombre}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.forest950,
-                      ),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.sage50,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '#${comanda.numero}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.forest950,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            comanda.mesaNombre,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.ink900,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 5),
                     Text(
-                      '${comanda.clienteNombre} · ${Formatters.fechaCorta(comanda.creadoEn)}',
+                      '${comanda.clienteNombre} · ${Formatters.tiempoTranscurrido(comanda.creadoEn)}',
                       style: const TextStyle(fontSize: 12, color: AppColors.ink600),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               EstadoBadge.comanda(comanda.estado, etiquetaEstado),
             ],
           ),
-          const Divider(height: 20, color: AppColors.line),
+          if (paso >= 0) ...[
+            const SizedBox(height: 12),
+            _ProgresoComanda(pasoActual: paso),
+          ],
+          const Divider(height: 22, color: AppColors.line),
           ...comanda.detalles.map(
             (d) => Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 7),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  Container(
+                    width: 28,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.canvas,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: AppColors.line),
+                    ),
+                    child: Text(
+                      '${d.cantidad}×',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.forest950,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '${d.cantidad}x  ${d.productoNombre}',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      d.productoNombre,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink900,
+                      ),
                     ),
                   ),
                   Text(
                     Formatters.cop(d.subtotal),
-                    style: const TextStyle(fontSize: 14, color: AppColors.ink600),
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: AppColors.ink600,
+                    ),
                   ),
                 ],
               ),
@@ -80,28 +169,34 @@ class ComandaCard extends StatelessWidget {
             const SizedBox(height: 6),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
               decoration: BoxDecoration(
-                color: AppColors.canvas,
+                color: const Color(0xFFFFFBEB),
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.notes, size: 16, color: AppColors.ink600),
-                  const SizedBox(width: 6),
+                  const Icon(Icons.notes, size: 16, color: Color(0xFF92400E)),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       comanda.notas!,
-                      style: const TextStyle(fontSize: 12, color: AppColors.ink600),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF78350F),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
           ],
-          const Divider(height: 20, color: AppColors.line),
+          const Divider(height: 22, color: AppColors.line),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -112,31 +207,45 @@ class ComandaCard extends StatelessWidget {
                   ),
                   Text(
                     Formatters.cop(comanda.totalConIva),
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: AppColors.forest950,
+                    ),
                   ),
                 ],
               ),
               if (comanda.esActiva)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (textoAvanzar != null && onAvanzar != null)
-                      OutlinedButton(
-                        onPressed: ocupado ? null : onAvanzar,
-                        child: Text(textoAvanzar),
-                      ),
-                    if (onCobrar != null)
-                      FilledButton.icon(
-                        onPressed: ocupado ? null : onCobrar,
-                        icon: const Icon(Icons.receipt_long, size: 18),
-                        label: const Text('Cobrar'),
-                      ),
                     if (onCancelar != null)
                       IconButton(
                         tooltip: 'Cancelar comanda',
                         onPressed: ocupado ? null : onCancelar,
-                        icon: const Icon(Icons.close, color: AppColors.danger),
+                        icon: const Icon(Icons.close, color: AppColors.danger, size: 20),
+                      ),
+                    if (textoAvanzar != null && onAvanzar != null) ...[
+                      OutlinedButton(
+                        onPressed: ocupado ? null : onAvanzar,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          minimumSize: const Size(0, 40),
+                        ),
+                        child: Text(textoAvanzar),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    if (onCobrar != null)
+                      FilledButton.icon(
+                        onPressed: ocupado ? null : onCobrar,
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          minimumSize: const Size(0, 40),
+                        ),
+                        icon: const Icon(Icons.receipt_long, size: 17),
+                        label: const Text('Cobrar'),
                       ),
                   ],
                 ),
@@ -144,6 +253,64 @@ class ComandaCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ProgresoComanda extends StatelessWidget {
+  final int pasoActual;
+
+  const _ProgresoComanda({required this.pasoActual});
+
+  @override
+  Widget build(BuildContext context) {
+    const pasos = ['Pendiente', 'Cocina', 'Lista', 'Entregada'];
+    return Row(
+      children: List.generate(pasos.length * 2 - 1, (i) {
+        if (i.isOdd) {
+          final conectado = (i ~/ 2) < pasoActual;
+          return Expanded(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              height: 2.5,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                color: conectado ? AppColors.forest700 : AppColors.line,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          );
+        }
+        final idx = i ~/ 2;
+        final activo = idx <= pasoActual;
+        final actual = idx == pasoActual;
+        return Column(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 240),
+              width: actual ? 12 : 9,
+              height: actual ? 12 : 9,
+              decoration: BoxDecoration(
+                color: actual
+                    ? AppColors.coral600
+                    : (activo ? AppColors.forest700 : AppColors.line),
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              pasos[idx],
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: actual ? FontWeight.w800 : FontWeight.w600,
+                color: actual
+                    ? AppColors.forest950
+                    : (activo ? AppColors.forest700 : AppColors.ink600),
+              ),
+            ),
+          ],
+        );
+      }),
     );
   }
 }
