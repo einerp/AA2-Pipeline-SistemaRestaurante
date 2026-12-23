@@ -204,6 +204,18 @@ h1, h2 { letter-spacing: -0.035em; }
 .modal-body { padding: 24px; }
 .modal-backdrop.show { opacity: 0.55; }
 .receipt { max-width: 580px; margin-inline: auto; }
+.receipt-thermal { padding: 16px 14px; border: 1px dashed var(--line); border-radius: 12px; background: white; font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 0.78rem; line-height: 1.4; }
+.receipt-thermal.receipt-80 { max-width: 302px; }
+.receipt-thermal.receipt-58 { max-width: 226px; font-size: 0.72rem; padding: 12px 10px; }
+.receipt-thermal .receipt-brand { padding-bottom: 10px; }
+.receipt-thermal .receipt-brand i { font-size: 1.25rem; }
+.receipt-thermal .receipt-brand h3 { font-size: 1.05rem; }
+.receipt-thermal .receipt-meta { flex-direction: column; gap: 2px; margin: 10px 0; font-size: 0.74rem; }
+.receipt-thermal .receipt-client { font-size: 0.74rem; margin-bottom: 8px; }
+.receipt-thermal .table { font-size: 0.74rem; margin-bottom: 10px; }
+.receipt-thermal .table th, .receipt-thermal .table td { padding: 4px 2px; }
+.receipt-thermal .receipt-total { font-size: 0.76rem; padding-top: 10px; }
+.receipt-thermal .receipt-total strong { font-size: 0.96rem; }
 .receipt-brand { padding-bottom: 20px; border-bottom: 2px dashed var(--line); text-align: center; }
 .receipt-brand i { color: var(--coral-600); font-size: 1.8rem; }
 .receipt-brand h3 { margin: 8px 0 0; font-weight: 800; }
@@ -251,6 +263,8 @@ h1, h2 { letter-spacing: -0.035em; }
   body * { visibility: hidden !important; }
   #factura-imprimible, #factura-imprimible * { visibility: visible !important; }
   #factura-imprimible { position: absolute; inset: 0; width: 100%; max-width: none; padding: 24px; background: white; color: black; }
+  #factura-imprimible.receipt-80 { width: 76mm; padding: 4mm; border: 0; }
+  #factura-imprimible.receipt-58 { width: 54mm; padding: 2.5mm; border: 0; font-size: 10px; }
   body.printing-report #reporte-imprimible, body.printing-report #reporte-imprimible * { visibility: visible !important; }
   body.printing-report #reporte-imprimible { position: absolute; inset: 0; width: 100%; padding: 24px; background: white; color: black; }
   .no-print { display: none !important; }

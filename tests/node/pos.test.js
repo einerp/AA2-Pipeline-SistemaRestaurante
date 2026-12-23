@@ -7,7 +7,9 @@ import {
   calcularTotales,
   cambiarCantidad,
   formatoCOP,
+  generarTextoWhatsAppFactura,
   prepararFactura,
+  urlWhatsAppFactura,
 } from '../../src/lib/pos.js';
 
 const producto = { id: 'p1', nombre: 'Sopa del día', precio: 12000, stock: 3 };
@@ -104,4 +106,31 @@ test('prepara factura con método de pago digital, descuento, propina y referenc
   assert.equal(payload.p_descuento, 2000);
   assert.equal(payload.p_propina, 1500);
   assert.equal(payload.p_referencia_pago, 'WMP-8891');
+});
+
+test('genera texto y enlace de WhatsApp para factura POS', () => {
+  const factura = {
+    numero: 15,
+    cliente_nombre: 'Carlos Pérez',
+    cliente_documento: '1030555666',
+    metodo_pago: 'wompi',
+    referencia_pago: 'WMP-44',
+    subtotal: 28000,
+    descuento: 2000,
+    impuesto: 2080,
+    propina: 3000,
+    total: 31080,
+    detalle_factura: [{ cantidad: 1, producto_nombre: 'Bandeja paisa', subtotal: 28000 }],
+  };
+  const texto = generarTextoWhatsAppFactura(factura, { negocio: 'Mesa Lista', metodoEtiqueta: 'Wompi' });
+  assert.match(texto, /\*Mesa Lista · Factura #15\*/);
+  assert.match(texto, /Bandeja paisa/);
+  assert.match(texto, /Descuento: -/);
+  assert.match(texto, /Propina: \+/);
+
+  const urlConTel = urlWhatsAppFactura(factura, { telefono: '300 123 4567' });
+  assert.match(urlConTel, /^https:\/\/wa\.me\/573001234567\?text=/);
+
+  const urlSinTel = urlWhatsAppFactura(factura);
+  assert.match(urlSinTel, /^https:\/\/wa\.me\/\?text=/);
 });

@@ -94,3 +94,42 @@ export function prepararFactura(carrito, cliente) {
     p_referencia_pago: referencia,
   };
 }
+
+export function generarTextoWhatsAppFactura(factura, opciones = {}) {
+  if (!factura || typeof factura !== 'object') {
+    throw new TypeError('La factura no es válida.');
+  }
+  const negocio = opciones.negocio?.trim() || 'Mesa Lista';
+  const metodo = opciones.metodoEtiqueta?.trim() || factura.metodo_pago || 'Efectivo';
+  const detalles = Array.isArray(factura.detalle_factura) ? factura.detalle_factura : [];
+  const descuento = Number(factura.descuento || 0);
+  const propina = Number(factura.propina || 0);
+
+  const lineas = [
+    `*${negocio} · Factura #${factura.numero ?? ''}*`,
+    `Cliente: ${factura.cliente_nombre || 'Consumidor final'}`,
+    `Documento: ${factura.cliente_documento || '222222222222'}`,
+    `Método: ${metodo}${factura.referencia_pago ? ` (Ref. ${factura.referencia_pago})` : ''}`,
+    '',
+    '*Detalle:*',
+    ...detalles.map((d) => `• ${d.cantidad}x ${d.producto_nombre}: ${formatoCOP(d.subtotal)}`),
+    '',
+    `Subtotal: ${formatoCOP(factura.subtotal)}`,
+  ];
+  if (descuento > 0) lineas.push(`Descuento: -${formatoCOP(descuento)}`);
+  lineas.push(`IVA (8 %): ${formatoCOP(factura.impuesto)}`);
+  if (propina > 0) lineas.push(`Propina: +${formatoCOP(propina)}`);
+  lineas.push(`*Total: ${formatoCOP(factura.total)}*`);
+  lineas.push('', '¡Gracias por su compra!');
+  return lineas.join('\n');
+}
+
+export function urlWhatsAppFactura(factura, opciones = {}) {
+  const texto = generarTextoWhatsAppFactura(factura, opciones);
+  let digitos = String(opciones.telefono || '').replace(/\D+/g, '');
+  if (digitos.length === 10 && digitos.startsWith('3')) {
+    digitos = `57${digitos}`;
+  }
+  const base = digitos ? `https://wa.me/${digitos}` : 'https://wa.me/';
+  return `${base}?text=${encodeURIComponent(texto)}`;
+}

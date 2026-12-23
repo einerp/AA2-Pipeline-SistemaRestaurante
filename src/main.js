@@ -11,6 +11,7 @@ import {
   cambiarCantidad,
   formatoCOP,
   prepararFactura,
+  urlWhatsAppFactura,
 } from './lib/pos.js';
 import { cargarDatos, supabase, supabaseConfigurado, suscribirTiempoReal } from './lib/supabase.js';
 import { escapar, fecha } from './lib/format.js';
@@ -514,7 +515,33 @@ function modalProducto(producto = {}) {
 function modalFactura(factura) {
   const descuento = Number(factura.descuento || 0);
   const propina = Number(factura.propina || 0);
-  abrirModal(`Factura #${factura.numero}`, `<div id="factura-imprimible" class="receipt"><div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>Comprobante académico de venta</p></div><div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div><p><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}<br><strong>Método:</strong> ${escapar(etiquetaMetodoPago(factura.metodo_pago || 'efectivo'))}${factura.referencia_pago ? `<br><strong>Referencia:</strong> ${escapar(factura.referencia_pago)}` : ''}</p><table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table><div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span>${descuento > 0 ? `<span>Descuento: -${formatoCOP(descuento)}</span>` : ''}<span>IVA académico: ${formatoCOP(factura.impuesto)}</span>${propina > 0 ? `<span>Propina: +${formatoCOP(propina)}</span>` : ''}<strong>Total: ${formatoCOP(factura.total)}</strong></div><p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p></div><div class="d-flex justify-content-end gap-2 mt-4 no-print"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button><button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button></div>`, true);
+  const clienteGuardado = estado.clientes.find((c) => c.documento === factura.cliente_documento);
+  const metodoEtiqueta = etiquetaMetodoPago(factura.metodo_pago || 'efectivo');
+  const negocio = nombreUsuarioActual();
+  const whatsappHref = urlWhatsAppFactura(factura, {
+    negocio: negocio === 'Usuario' ? 'Mesa Lista' : `Mesa Lista · ${negocio}`,
+    metodoEtiqueta,
+    telefono: clienteGuardado?.telefono || '',
+  });
+
+  abrirModal(`Factura #${factura.numero}`, `<div class="d-flex flex-wrap justify-content-center gap-2 mb-3 no-print" role="group" aria-label="Formato de impresión">
+      <button type="button" class="filter-chip active" data-action="formato-factura" data-id="estandar">Estándar</button>
+      <button type="button" class="filter-chip" data-action="formato-factura" data-id="80mm">Tirilla 80 mm</button>
+      <button type="button" class="filter-chip" data-action="formato-factura" data-id="58mm">Tirilla 58 mm</button>
+    </div>
+    <div id="factura-imprimible" class="receipt">
+      <div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>${escapar(negocio !== 'Usuario' ? negocio : 'Comprobante de venta POS')}</p></div>
+      <div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div>
+      <p class="receipt-client"><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}<br><strong>Método:</strong> ${escapar(metodoEtiqueta)}${factura.referencia_pago ? `<br><strong>Referencia:</strong> ${escapar(factura.referencia_pago)}` : ''}</p>
+      <table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table>
+      <div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span>${descuento > 0 ? `<span>Descuento: -${formatoCOP(descuento)}</span>` : ''}<span>IVA académico (8 %): ${formatoCOP(factura.impuesto)}</span>${propina > 0 ? `<span>Propina: +${formatoCOP(propina)}</span>` : ''}<strong>Total: ${formatoCOP(factura.total)}</strong></div>
+      <p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p>
+    </div>
+    <div class="d-flex flex-wrap justify-content-end gap-2 mt-4 no-print">
+      <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button>
+      <a class="btn btn-outline-brand" href="${whatsappHref}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i>Enviar por WhatsApp</a>
+      <button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button>
+    </div>`, true);
 }
 
 function modalPerfil() {
@@ -806,6 +833,19 @@ document.addEventListener('click', async (event) => {
       notificar(`Comanda #${comanda.numero} enviada a cocina.`);
     }
     if (action === 'ver-factura') modalFactura(estado.facturas.find((f) => f.id === id));
+    if (action === 'formato-factura') {
+      const hoja = document.querySelector('#factura-imprimible');
+      if (hoja) {
+        hoja.className = id === '80mm'
+          ? 'receipt receipt-thermal receipt-80'
+          : id === '58mm'
+            ? 'receipt receipt-thermal receipt-58'
+            : 'receipt';
+        document.querySelectorAll('[data-action="formato-factura"]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.id === id);
+        });
+      }
+    }
     if (action === 'imprimir') window.print();
     if (action === 'imprimir-reporte') {
       document.body.classList.add('printing-report');
