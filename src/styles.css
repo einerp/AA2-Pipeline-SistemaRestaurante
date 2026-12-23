@@ -333,3 +333,20 @@ h1, h2 { letter-spacing: -0.035em; }
 .cuadre-card span { font-size: 0.74rem; font-weight: 700; color: var(--ink-600); }
 .cuadre-card strong { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 .cuadre-card small { font-size: 0.72rem; color: var(--ink-600); }
+
+/* SweetAlert de nuevo pedido entrante */
+.swal-backdrop { position: fixed; inset: 0; z-index: 1090; display: flex; align-items: center; justify-content: center; padding: 18px; background: rgb(15 36 30 / 0.62); backdrop-filter: blur(4px); animation: swalFadeIn 180ms ease-out; }
+.swal-card { width: min(100%, 440px); padding: 26px 24px 22px; border-radius: 22px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 24px 60px rgb(15 36 30 / 0.28); text-align: center; animation: swalPopIn 240ms cubic-bezier(0.22, 1, 0.36, 1); }
+.swal-icon-ring { width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center; background: oklch(94% 0.08 39); color: var(--coral-700); font-size: 1.9rem; box-shadow: 0 0 0 0 oklch(64% 0.16 39 / 0.35); animation: swalPulse 1.5s infinite; }
+.swal-kicker { margin-bottom: 4px; color: var(--coral-700); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+.swal-title { margin-bottom: 6px; font-size: 1.45rem; font-weight: 800; color: var(--ink-900); }
+.swal-sub { margin-bottom: 14px; color: var(--ink-600); font-size: 0.88rem; }
+.swal-items { margin: 0 0 14px; padding: 12px 14px; list-style: none; border-radius: 14px; border: 1px solid var(--line); background: var(--canvas); text-align: left; max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 0.88rem; }
+.swal-items li { display: flex; justify-content: space-between; gap: 8px; }
+.swal-total-row { padding-top: 8px; margin-top: 4px; border-top: 1px dashed var(--line); font-weight: 800; color: var(--forest-950); }
+.swal-queue-badge { display: inline-block; margin-bottom: 12px; padding: 3px 10px; border-radius: 20px; background: var(--sage-100); color: var(--forest-900); font-size: 0.72rem; font-weight: 800; }
+.btn-bell { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--forest-900); font-size: 0.78rem; font-weight: 700; }
+.btn-bell:hover { background: var(--sage-100); }
+@keyframes swalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes swalPopIn { from { opacity: 0; transform: scale(0.9) translateY(10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes swalPulse { 0% { box-shadow: 0 0 0 0 oklch(64% 0.16 39 / 0.38); } 70% { box-shadow: 0 0 0 14px oklch(64% 0.16 39 / 0); } 100% { box-shadow: 0 0 0 0 oklch(64% 0.16 39 / 0); } }

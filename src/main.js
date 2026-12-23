@@ -70,11 +70,119 @@ const estado = {
 
 let desuscribirRealtime = null;
 let timerRealtime = null;
+let timerPolling = null;
+let audioCtx = null;
+let comandasSincronizadas = false;
+const comandasConocidas = new Set();
+const reintentosDetalle = new Map();
+const colaPedidosAlerta = [];
+let comandaEnAlerta = null;
+let timerTimbreRepeticion = null;
 const enlaceRecuperacionDetectado =
   window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
 
 if (enlaceRecuperacionDetectado) {
   estado.modoAuth = 'nueva_clave';
+}
+
+function obtenerAudioContext() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!audioCtx) audioCtx = new Ctx();
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  return audioCtx;
+}
+
+function desbloquearAudio() {
+  obtenerAudioContext();
+}
+
+document.addEventListener('pointerdown', desbloquearAudio, { passive: true });
+document.addEventListener('keydown', desbloquearAudio, { passive: true });
+
+function reproducirTimbrePedido() {
+  const ctx = obtenerAudioContext();
+  if (!ctx) return;
+  const ahora = ctx.currentTime;
+  const notas = [880, 1174.66, 1318.51];
+  notas.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const inicio = ahora + idx * 0.14;
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, inicio);
+    gain.gain.setValueAtTime(0.001, inicio);
+    gain.gain.exponentialRampToValueAtTime(0.24, inicio + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, inicio + 0.42);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(inicio);
+    osc.stop(inicio + 0.45);
+  });
+}
+
+function detenerRepeticionTimbre() {
+  if (timerTimbreRepeticion) {
+    clearInterval(timerTimbreRepeticion);
+    timerTimbreRepeticion = null;
+  }
+}
+
+function cerrarAlertaPedido(mostrarSiguiente = false) {
+  detenerRepeticionTimbre();
+  comandaEnAlerta = null;
+  const root = document.querySelector('#alerta-pedido-root');
+  if (root) root.innerHTML = '';
+  if (mostrarSiguiente) mostrarSiguienteAlertaPedido();
+}
+
+function mostrarSiguienteAlertaPedido() {
+  if (comandaEnAlerta || !colaPedidosAlerta.length) return;
+  comandaEnAlerta = colaPedidosAlerta.shift();
+  let root = document.querySelector('#alerta-pedido-root');
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'alerta-pedido-root';
+    document.body.append(root);
+  }
+  const c = comandaEnAlerta;
+  const detalles = c.detalle_comanda || [];
+  const subtotal = detalles.reduce((s, d) => s + Number(d.subtotal || 0), 0);
+  const totalEst = Math.round(subtotal * 1.08);
+  const restantes = colaPedidosAlerta.length;
+
+  root.innerHTML = `<div class="swal-backdrop" role="alertdialog" aria-modal="true" aria-labelledby="swal-pedido-title">
+    <div class="swal-card">
+      <div class="swal-icon-ring"><i class="bi bi-bell-fill"></i></div>
+      <p class="swal-kicker">Nuevo pedido desde la app</p>
+      <h2 class="swal-title" id="swal-pedido-title">Comanda #${c.numero} · ${escapar(c.mesa_nombre)}</h2>
+      <p class="swal-sub">${escapar(c.cliente_nombre)} · ${fecha(c.creado_en)}</p>
+      ${restantes > 0 ? `<span class="swal-queue-badge">${restantes} pedido(s) más en espera</span>` : ''}
+      <ul class="swal-items">
+        ${detalles.length ? detalles.map((d) => `<li><span><strong>${d.cantidad}×</strong> ${escapar(d.producto_nombre)}</span><span>${formatoCOP(d.subtotal)}</span></li>`).join('') : '<li class="text-secondary">Pedido recién registrado</li>'}
+        <li class="swal-total-row"><span>Total estimado (IVA 8 %)</span><span>${formatoCOP(totalEst)}</span></li>
+      </ul>
+      ${c.notas ? `<p class="comanda-notes text-start mb-3"><i class="bi bi-chat-left-text me-1"></i>${escapar(c.notas)}</p>` : ''}
+      <div class="d-grid gap-2">
+        <button type="button" class="btn btn-primary-brand" data-action="aceptar-alerta-pedido" data-id="${c.id}"><i class="bi bi-check2-circle"></i>Aceptar pedido</button>
+        <button type="button" class="btn btn-light" data-action="cerrar-alerta-pedido">Dejar pendiente</button>
+      </div>
+    </div>
+  </div>`;
+
+  reproducirTimbrePedido();
+  let repeticiones = 0;
+  detenerRepeticionTimbre();
+  timerTimbreRepeticion = setInterval(() => {
+    repeticiones += 1;
+    if (!comandaEnAlerta || repeticiones >= 3) {
+      detenerRepeticionTimbre();
+      return;
+    }
+    reproducirTimbrePedido();
+  }, 4500);
 }
 
 function resetPagoPos() {
@@ -243,7 +351,7 @@ function renderShell() {
           <button class="btn btn-outline-secondary d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#menu-movil" aria-controls="menu-movil" aria-expanded="false" aria-label="Abrir menú"><i class="bi bi-list"></i></button>
           <div><p class="topbar-kicker">MESA LISTA</p><h1>${vistas.find(([id]) => id === estado.vista)?.[2]}</h1></div>
         </div>
-        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="ver-perfil" aria-label="Mi perfil" title="Mi perfil"><i class="bi bi-person-circle"></i></button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
+        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn-bell" data-action="probar-timbre" title="Activar y probar sonido de pedidos"><i class="bi bi-bell-fill"></i><span class="d-none d-md-inline">Timbre</span></button><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="ver-perfil" aria-label="Mi perfil" title="Mi perfil"><i class="bi bi-person-circle"></i></button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
       </header>
       <nav id="menu-movil" class="collapse mobile-nav d-lg-none" aria-label="Navegación móvil">${navegacion()}</nav>
       <main id="contenido" class="content-area"></main>
@@ -489,6 +597,7 @@ async function crearComandaEnSupabase(items, datos) {
   const { cabecera, detalles } = prepararComanda(items, datos);
   const { data: comanda, error: errorComanda } = await supabase.from('ml_comandas').insert(cabecera).select().single();
   if (errorComanda) throw errorComanda;
+  comandasConocidas.add(comanda.id);
   const { error: errorDetalle } = await supabase.from('ml_detalle_comanda').insert(detalles.map((d) => ({ ...d, comanda_id: comanda.id })));
   if (errorDetalle) throw errorDetalle;
   if (cabecera.mesa_id) {
@@ -511,6 +620,10 @@ function descargarCSV(nombreArchivo, contenido) {
 async function refrescar(vista = estado.vista) {
   const datos = await cargarDatos();
   Object.assign(estado, datos, { vista });
+  if (!comandasSincronizadas) {
+    for (const c of datos.comandas || []) comandasConocidas.add(c.id);
+    comandasSincronizadas = true;
+  }
   renderShell();
 }
 
@@ -550,6 +663,21 @@ document.addEventListener('click', async (event) => {
       notificar(`Reenviamos el código a ${estado.emailRecuperacion}.`, 'info');
     }
     if (action === 'ver-perfil') modalPerfil();
+    if (action === 'probar-timbre') {
+      reproducirTimbrePedido();
+      notificar('Timbre de pedidos activado.');
+    }
+    if (action === 'aceptar-alerta-pedido') {
+      boton.disabled = true;
+      const { error } = await supabase.from('ml_comandas').update({ estado: 'en_preparacion' }).eq('id', id);
+      if (error) { boton.disabled = false; throw error; }
+      cerrarAlertaPedido(true);
+      await refrescar(estado.vista);
+      notificar('Pedido aceptado y enviado a cocina.');
+    }
+    if (action === 'cerrar-alerta-pedido') {
+      cerrarAlertaPedido(true);
+    }
     if (action === 'cambiar-clave-modal') {
       abrirModal('Cambiar contraseña', `<form data-form="cambiar-clave-sesion" novalidate><div class="mb-3"><label for="password" class="form-label">Nueva contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div><div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar clave</button></div></form>`);
     }
@@ -558,6 +686,11 @@ document.addEventListener('click', async (event) => {
     if (action === 'confirmar-logout') {
       Modal.getInstance(document.querySelector('#modal-app'))?.hide();
       if (desuscribirRealtime) { desuscribirRealtime(); desuscribirRealtime = null; }
+      if (timerPolling) { clearInterval(timerPolling); timerPolling = null; }
+      comandasConocidas.clear();
+      comandasSincronizadas = false;
+      colaPedidosAlerta.length = 0;
+      cerrarAlertaPedido(false);
       await supabase.auth.signOut();
       Object.assign(estado, { usuario: null, carrito: [], comandaActivaId: null, mesaPosId: '' });
       resetPagoPos();
@@ -886,23 +1019,59 @@ document.addEventListener('submit', async (event) => {
   }
 });
 
+async function sincronizarEnSegundoPlano() {
+  if (!estado.usuario) return;
+  try {
+    const datos = await cargarDatos();
+    Object.assign(estado, datos);
+
+    let esperarDetalle = false;
+    if (comandasSincronizadas) {
+      const nuevas = (datos.comandas || [])
+        .filter((c) => !comandasConocidas.has(c.id))
+        .sort((a, b) => Date.parse(a.creado_en) - Date.parse(b.creado_en));
+
+      for (const c of nuevas) {
+        const tieneItems = Array.isArray(c.detalle_comanda) && c.detalle_comanda.length > 0;
+        const intentos = reintentosDetalle.get(c.id) || 0;
+        if (c.estado === 'pendiente' && !tieneItems && intentos < 2) {
+          reintentosDetalle.set(c.id, intentos + 1);
+          esperarDetalle = true;
+          continue;
+        }
+        reintentosDetalle.delete(c.id);
+        comandasConocidas.add(c.id);
+        if (c.estado === 'pendiente') {
+          colaPedidosAlerta.push(c);
+        }
+      }
+      mostrarSiguienteAlertaPedido();
+    } else {
+      for (const c of datos.comandas || []) comandasConocidas.add(c.id);
+      comandasSincronizadas = true;
+    }
+
+    if (['resumen', 'mesas', 'comandas', 'cocina', 'categorias', 'productos'].includes(estado.vista)) {
+      renderShell();
+    }
+    if (esperarDetalle) {
+      clearTimeout(timerRealtime);
+      timerRealtime = setTimeout(sincronizarEnSegundoPlano, 600);
+    }
+  } catch {
+    // Silencioso para no interrumpir la operación en curso
+  }
+}
+
 function activarRealtime() {
   if (desuscribirRealtime) return;
   desuscribirRealtime = suscribirTiempoReal(() => {
     clearTimeout(timerRealtime);
-    timerRealtime = setTimeout(async () => {
-      if (!estado.usuario) return;
-      try {
-        const datos = await cargarDatos();
-        Object.assign(estado, datos);
-        if (['resumen', 'mesas', 'comandas', 'cocina', 'categorias', 'productos'].includes(estado.vista)) {
-          renderShell();
-        }
-      } catch {
-        // Silencioso para no interrumpir la operación en curso
-      }
-    }, 350);
+    timerRealtime = setTimeout(sincronizarEnSegundoPlano, 500);
   });
+  if (!timerPolling) {
+    timerPolling = setInterval(sincronizarEnSegundoPlano, 10000);
+  }
 }
 
 async function iniciar() {
