@@ -546,6 +546,16 @@ function modalPerfil() {
     </div>`);
 }
 
+function abrirModalConfirmacion({ titulo, mensaje, textoBoton, accion, id }) {
+  abrirModal(titulo, `<div class="text-center px-2 py-1">
+    <div class="swal-icon-ring mx-auto mb-3"><i class="bi bi-exclamation-triangle"></i></div>
+    <p class="text-secondary mb-4">${mensaje}</p>
+    <div class="d-flex justify-content-center gap-2">
+      <button type="button" class="btn btn-outline-brand" data-bs-dismiss="modal">No, mantener</button>
+      <button type="button" class="btn btn-danger" data-action="${accion}" data-id="${id}"><i class="bi bi-trash3"></i>${textoBoton}</button>
+    </div>
+  </div>`);
+}
 function modalConfirmarLogout() {
   abrirModal('¿Cerrar sesión?', `<p class="text-secondary mb-4">Se cerrará tu sesión de <strong>${escapar(estado.usuario?.email || 'Mesa Lista')}</strong> en este navegador. Si deseas continuar trabajando, pulsa <strong>Seguir en sesión</strong>.</p>
     <div class="d-flex flex-wrap justify-content-end gap-2">
@@ -742,13 +752,21 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'cancelar-comanda') {
       const comanda = estado.comandas.find((c) => c.id === id);
-      if (confirm(`¿Cancelar la comanda #${comanda.numero}?`)) {
-        await ejecutar(async () => {
-          const res = await supabase.from('ml_comandas').update({ estado: 'cancelada' }).eq('id', id);
-          if (!res.error && comanda.mesa_id) await supabase.from('ml_mesas').update({ estado: 'disponible' }).eq('id', comanda.mesa_id);
-          return res;
-        }, `Comanda #${comanda.numero} cancelada.`, 'comandas');
-      }
+      abrirModalConfirmacion({
+        titulo: `¿Cancelar la comanda #${comanda.numero}?`,
+        mensaje: `Se cancelará el pedido de <strong>${escapar(comanda.mesa_nombre)}</strong> (${escapar(comanda.cliente_nombre)}).`,
+        textoBoton: 'Sí, cancelar comanda',
+        accion: 'confirmar-cancelar-comanda',
+        id,
+      });
+    }
+    if (action === 'confirmar-cancelar-comanda') {
+      const comanda = estado.comandas.find((c) => c.id === id);
+      await ejecutar(async () => {
+        const res = await supabase.from('ml_comandas').update({ estado: 'cancelada' }).eq('id', id);
+        if (!res.error && comanda?.mesa_id) await supabase.from('ml_mesas').update({ estado: 'disponible' }).eq('id', comanda.mesa_id);
+        return res;
+      }, `Comanda #${comanda?.numero || ''} cancelada.`, 'comandas');
     }
     if (action === 'facturar-comanda') {
       const comanda = estado.comandas.find((c) => c.id === id);
@@ -806,7 +824,16 @@ document.addEventListener('click', async (event) => {
     if (action === 'filtrar-movimiento') { estado.filtroContabilidad = id; renderVista(); }
     if (action === 'eliminar-movimiento') {
       const mov = estado.movimientos.find((m) => m.id === id);
-      if (confirm(`¿Eliminar el movimiento “${mov.concepto}”?`)) await ejecutar(() => supabase.from('ml_movimientos_contables').delete().eq('id', id), 'Movimiento eliminado.', 'contabilidad');
+      abrirModalConfirmacion({
+        titulo: '¿Eliminar movimiento?',
+        mensaje: `Se eliminará el registro contable <strong>${escapar(mov.concepto)}</strong>.`,
+        textoBoton: 'Sí, eliminar',
+        accion: 'confirmar-eliminar-movimiento',
+        id,
+      });
+    }
+    if (action === 'confirmar-eliminar-movimiento') {
+      await ejecutar(() => supabase.from('ml_movimientos_contables').delete().eq('id', id), 'Movimiento eliminado.', 'contabilidad');
     }
     if (action === 'eliminar-categoria') {
       const categoria = estado.categorias.find((c) => c.id === id);
@@ -829,11 +856,29 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'eliminar-mesa') {
       const mesa = estado.mesas.find((m) => m.id === id);
-      if (confirm(`¿Eliminar la mesa “${mesa.nombre}”?`)) await ejecutar(() => supabase.from('ml_mesas').delete().eq('id', id), 'Mesa eliminada.', 'mesas');
+      abrirModalConfirmacion({
+        titulo: '¿Eliminar mesa?',
+        mensaje: `Se eliminará la mesa <strong>${escapar(mesa.nombre)}</strong> de forma permanente.`,
+        textoBoton: 'Sí, eliminar',
+        accion: 'confirmar-eliminar-mesa',
+        id,
+      });
+    }
+    if (action === 'confirmar-eliminar-mesa') {
+      await ejecutar(() => supabase.from('ml_mesas').delete().eq('id', id), 'Mesa eliminada.', 'mesas');
     }
     if (action === 'eliminar-cliente') {
       const cliente = estado.clientes.find((c) => c.id === id);
-      if (confirm(`¿Eliminar al cliente “${cliente.nombre}”?`)) await ejecutar(() => supabase.from('ml_clientes').delete().eq('id', id), 'Cliente eliminado.', 'clientes');
+      abrirModalConfirmacion({
+        titulo: '¿Eliminar cliente?',
+        mensaje: `Se eliminará a <strong>${escapar(cliente.nombre)}</strong> del directorio de clientes.`,
+        textoBoton: 'Sí, eliminar',
+        accion: 'confirmar-eliminar-cliente',
+        id,
+      });
+    }
+    if (action === 'confirmar-eliminar-cliente') {
+      await ejecutar(() => supabase.from('ml_clientes').delete().eq('id', id), 'Cliente eliminado.', 'clientes');
     }
   } catch (error) { notificar(errorLegible(error), 'danger'); }
 });
