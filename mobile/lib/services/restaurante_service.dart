@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/modelos.dart';
 
@@ -104,7 +105,13 @@ class RestauranteService {
     }
   }
 
-  Future<int> facturarComanda(Comanda comanda) async {
+  Future<int> facturarComanda(
+    Comanda comanda, {
+    String metodoPago = 'efectivo',
+    double descuento = 0,
+    double propina = 0,
+    String? referenciaPago,
+  }) async {
     final items = comanda.detalles
         .where((d) => d.productoId != null)
         .map((d) => {'producto_id': d.productoId, 'cantidad': d.cantidad})
@@ -114,12 +121,17 @@ class RestauranteService {
       throw StateError('La comanda no contiene productos válidos para facturar.');
     }
 
+    final refLimpia = referenciaPago?.trim();
     final factura = await _client.rpc(
       'ml_crear_factura',
       params: {
         'p_cliente_nombre': comanda.clienteNombre,
         'p_cliente_documento': comanda.clienteDocumento,
         'p_items': items,
+        'p_metodo_pago': metodoPago,
+        'p_descuento': descuento,
+        'p_propina': propina,
+        'p_referencia_pago': (refLimpia == null || refLimpia.isEmpty) ? null : refLimpia,
       },
     ) as Map<String, dynamic>;
 
@@ -157,4 +169,31 @@ class RestauranteService {
     final siguiente = orden[(idx + 1) % orden.length];
     await _client.from('ml_mesas').update({'estado': siguiente}).eq('id', mesa.id);
   }
+
+  RealtimeChannel suscribirTiempoReal(VoidCallback onCambio) {
+    final canal = _client.channel('mesa-lista-live');
+    canal
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'ml_comandas',
+          callback: (_) => onCambio(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'ml_detalle_comanda',
+          callback: (_) => onCambio(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'ml_mesas',
+          callback: (_) => onCambio(),
+        )
+        .subscribe();
+    return canal;
+  }
+
+  Future<void> cancelarSuscripcion(RealtimeChannel canal) => _client.removeChannel(canal);
 }

@@ -32,10 +32,26 @@ create table if not exists public.ml_facturas (
   cliente_nombre text not null check (char_length(cliente_nombre) between 2 and 100),
   cliente_documento text not null default '222222222222',
   subtotal numeric(12,2) not null check (subtotal >= 0),
+  descuento numeric(12,2) not null default 0 check (descuento >= 0),
   impuesto numeric(12,2) not null check (impuesto >= 0),
+  propina numeric(12,2) not null default 0 check (propina >= 0),
   total numeric(12,2) not null check (total >= 0),
+  metodo_pago text not null default 'efectivo' check (metodo_pago in ('efectivo', 'transferencia', 'tarjeta', 'wompi', 'epayco', 'otro')),
+  referencia_pago text check (referencia_pago is null or char_length(referencia_pago) <= 80),
   creado_en timestamptz not null default now()
 );
+
+alter table public.ml_facturas
+  add column if not exists descuento numeric(12,2) not null default 0 check (descuento >= 0),
+  add column if not exists propina numeric(12,2) not null default 0 check (propina >= 0),
+  add column if not exists metodo_pago text not null default 'efectivo',
+  add column if not exists referencia_pago text check (referencia_pago is null or char_length(referencia_pago) <= 80);
+
+alter table public.ml_facturas
+  drop constraint if exists ml_facturas_metodo_pago_check;
+alter table public.ml_facturas
+  add constraint ml_facturas_metodo_pago_check
+  check (metodo_pago in ('efectivo', 'transferencia', 'tarjeta', 'wompi', 'epayco', 'otro'));
 
 create table if not exists public.ml_detalle_factura (
   id uuid primary key default gen_random_uuid(),
@@ -104,13 +120,19 @@ create table if not exists public.ml_movimientos_contables (
   categoria text not null check (char_length(categoria) between 2 and 60),
   concepto text not null check (char_length(concepto) between 2 and 120),
   monto numeric(12,2) not null check (monto > 0),
-  metodo_pago text not null default 'efectivo' check (metodo_pago in ('efectivo', 'transferencia', 'tarjeta', 'otro')),
+  metodo_pago text not null default 'efectivo' check (metodo_pago in ('efectivo', 'transferencia', 'tarjeta', 'wompi', 'epayco', 'otro')),
   referencia text check (referencia is null or char_length(referencia) <= 60),
   factura_id uuid references public.ml_facturas(id) on delete set null,
   fecha timestamptz not null default now(),
   notas text check (notas is null or char_length(notas) <= 240),
   creado_en timestamptz not null default now()
 );
+
+alter table public.ml_movimientos_contables
+  drop constraint if exists ml_movimientos_contables_metodo_pago_check;
+alter table public.ml_movimientos_contables
+  add constraint ml_movimientos_contables_metodo_pago_check
+  check (metodo_pago in ('efectivo', 'transferencia', 'tarjeta', 'wompi', 'epayco', 'otro'));
 
 create index if not exists ml_categorias_usuario_idx on public.ml_categorias (usuario_id);
 create index if not exists ml_productos_usuario_categoria_idx on public.ml_productos (usuario_id, categoria_id);
@@ -223,10 +245,17 @@ begin
   end if;
 end $$;
 
+drop function if exists public.ml_crear_factura(text, text, jsonb);
+drop function if exists public.ml_crear_factura(text, text, jsonb, text, numeric, numeric, text);
+
 create or replace function public.ml_crear_factura(
   p_cliente_nombre text,
   p_cliente_documento text default '222222222222',
-  p_items jsonb default '[]'::jsonb
+  p_items jsonb default '[]'::jsonb,
+  p_metodo_pago text default 'efectivo',
+  p_descuento numeric default 0,
+  p_propina numeric default 0,
+  p_referencia_pago text default null
 ) returns public.ml_facturas
 language plpgsql
 security invoker
@@ -238,7 +267,13 @@ declare
   v_producto public.ml_productos;
   v_cantidad integer;
   v_subtotal numeric(12,2) := 0;
+  v_descuento numeric(12,2) := 0;
+  v_base numeric(12,2) := 0;
   v_impuesto numeric(12,2) := 0;
+  v_propina numeric(12,2) := 0;
+  v_total numeric(12,2) := 0;
+  v_metodo text := 'efectivo';
+  v_referencia text;
 begin
   if auth.uid() is null then
     raise exception 'Debe iniciar sesión para facturar';
@@ -266,10 +301,30 @@ begin
     v_subtotal := v_subtotal + round(v_producto.precio * v_cantidad, 2);
   end loop;
 
-  v_impuesto := round(v_subtotal * 0.08, 2);
-  insert into public.ml_facturas (cliente_nombre, cliente_documento, subtotal, impuesto, total)
-  values (trim(p_cliente_nombre), coalesce(nullif(trim(p_cliente_documento), ''), '222222222222'), v_subtotal, v_impuesto, v_subtotal + v_impuesto)
-  returning * into v_factura;
+  v_descuento := least(greatest(coalesce(round(p_descuento, 2), 0), 0), v_subtotal);
+  v_base := v_subtotal - v_descuento;
+  v_impuesto := round(v_base * 0.08, 2);
+  v_propina := greatest(coalesce(round(p_propina, 2), 0), 0);
+  v_total := round(v_base + v_impuesto + v_propina, 2);
+  v_metodo := lower(coalesce(nullif(trim(p_metodo_pago), ''), 'efectivo'));
+  if v_metodo not in ('efectivo', 'transferencia', 'tarjeta', 'wompi', 'epayco', 'otro') then
+    v_metodo := 'efectivo';
+  end if;
+  v_referencia := left(nullif(trim(coalesce(p_referencia_pago, '')), ''), 80);
+
+  insert into public.ml_facturas (
+    cliente_nombre, cliente_documento, subtotal, descuento, impuesto, propina, total, metodo_pago, referencia_pago
+  ) values (
+    trim(p_cliente_nombre),
+    coalesce(nullif(trim(p_cliente_documento), ''), '222222222222'),
+    v_subtotal,
+    v_descuento,
+    v_impuesto,
+    v_propina,
+    v_total,
+    v_metodo,
+    v_referencia
+  ) returning * into v_factura;
 
   for v_item in select * from jsonb_array_elements(p_items) loop
     v_cantidad := (v_item->>'cantidad')::integer;
@@ -287,8 +342,8 @@ begin
     'Ventas POS',
     'Factura #' || v_factura.numero || ' · ' || v_factura.cliente_nombre,
     v_factura.total,
-    'efectivo',
-    'FAC-' || v_factura.numero,
+    v_metodo,
+    coalesce(left(v_referencia, 60), 'FAC-' || v_factura.numero),
     v_factura.id,
     v_factura.creado_en
   );
@@ -297,4 +352,15 @@ begin
 end;
 $$;
 
-grant execute on function public.ml_crear_factura(text, text, jsonb) to authenticated;
+grant execute on function public.ml_crear_factura(text, text, jsonb, text, numeric, numeric, text) to authenticated;
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin alter publication supabase_realtime add table public.ml_comandas; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.ml_detalle_comanda; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.ml_mesas; exception when duplicate_object then null; end;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';

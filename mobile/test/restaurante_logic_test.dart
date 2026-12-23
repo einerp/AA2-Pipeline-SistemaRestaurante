@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mesa_lista_mobile/core/theme/app_theme.dart';
 import 'package:mesa_lista_mobile/core/utils/formatters.dart';
 import 'package:mesa_lista_mobile/models/modelos.dart';
+import 'package:mesa_lista_mobile/widgets/cobrar_comanda_sheet.dart';
 import 'package:mesa_lista_mobile/widgets/comanda_card.dart';
 
 void main() {
@@ -88,5 +89,61 @@ void main() {
     expect(find.text('Cocina'), findsOneWidget);
     await tester.tap(find.text('Iniciar cocina'));
     expect(avanzo, isTrue);
+  });
+
+  test('CobroLogica calcula descuento, IVA, propina y cambio', () {
+    final resumen = CobroLogica.calcular(
+      subtotal: 50000,
+      descuento: 10000,
+      propina: 5000,
+      recibido: 50000,
+    );
+    expect(resumen.descuento, 10000);
+    expect(resumen.impuesto, 3200);
+    expect(resumen.total, 48200);
+    expect(resumen.cambio, 1800);
+    expect(resumen.faltante, 0);
+  });
+
+  test('ComandaLogica clasifica semáforo de espera', () {
+    final ahora = DateTime(2026, 12, 22, 12, 30);
+    expect(ComandaLogica.nivelEspera(DateTime(2026, 12, 22, 12, 25), ahora: ahora), NivelEspera.verde);
+    expect(ComandaLogica.nivelEspera(DateTime(2026, 12, 22, 12, 15), ahora: ahora), NivelEspera.ambar);
+    expect(ComandaLogica.nivelEspera(DateTime(2026, 12, 22, 12, 0), ahora: ahora), NivelEspera.rojo);
+  });
+
+  testWidgets('CobrarComandaSheet muestra métodos de pago y calcula total', (tester) async {
+    final comanda = Comanda(
+      id: 'c2',
+      numero: 7,
+      mesaId: 'm1',
+      mesaNombre: 'Mesa 2',
+      clienteNombre: 'Lucía',
+      clienteDocumento: '999',
+      estado: 'entregado',
+      creadoEn: DateTime(2026, 12, 22, 12, 0),
+      detalles: const [
+        DetalleComanda(
+          id: 'd1',
+          productoId: 'p1',
+          productoNombre: 'Limonada',
+          cantidad: 2,
+          precioUnitario: 10000,
+          subtotal: 20000,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: CobrarComandaSheet(comanda: comanda)),
+      ),
+    );
+
+    expect(find.text('Cobrar comanda #7'), findsOneWidget);
+    expect(find.text('Wompi'), findsOneWidget);
+    expect(find.text('ePayco'), findsOneWidget);
+    expect(find.text(r'Facturar $ 21.600'), findsOneWidget);
   });
 }

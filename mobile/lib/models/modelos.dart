@@ -183,8 +183,12 @@ class Factura {
   final String clienteNombre;
   final String clienteDocumento;
   final double subtotal;
+  final double descuento;
   final double impuesto;
+  final double propina;
   final double total;
+  final String metodoPago;
+  final String? referenciaPago;
   final DateTime creadoEn;
 
   const Factura({
@@ -193,8 +197,12 @@ class Factura {
     required this.clienteNombre,
     required this.clienteDocumento,
     required this.subtotal,
+    this.descuento = 0,
     required this.impuesto,
+    this.propina = 0,
     required this.total,
+    this.metodoPago = 'efectivo',
+    this.referenciaPago,
     required this.creadoEn,
   });
 
@@ -204,13 +212,98 @@ class Factura {
         clienteNombre: json['cliente_nombre'] as String? ?? '',
         clienteDocumento: json['cliente_documento'] as String? ?? '',
         subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0,
+        descuento: (json['descuento'] as num?)?.toDouble() ?? 0,
         impuesto: (json['impuesto'] as num?)?.toDouble() ?? 0,
+        propina: (json['propina'] as num?)?.toDouble() ?? 0,
         total: (json['total'] as num?)?.toDouble() ?? 0,
+        metodoPago: json['metodo_pago'] as String? ?? 'efectivo',
+        referenciaPago: json['referencia_pago'] as String?,
         creadoEn: DateTime.tryParse(json['creado_en'] as String? ?? '') ?? DateTime.now(),
       );
 }
 
+enum NivelEspera { verde, ambar, rojo }
+
+class ResumenCobro {
+  final double subtotal;
+  final double descuento;
+  final double base;
+  final double impuesto;
+  final double propina;
+  final double total;
+  final double cambio;
+  final double faltante;
+
+  const ResumenCobro({
+    required this.subtotal,
+    required this.descuento,
+    required this.base,
+    required this.impuesto,
+    required this.propina,
+    required this.total,
+    required this.cambio,
+    required this.faltante,
+  });
+}
+
+class CobroLogica {
+  static const List<(String, String)> metodosPago = [
+    ('efectivo', 'Efectivo'),
+    ('transferencia', 'Transferencia'),
+    ('tarjeta', 'Tarjeta'),
+    ('wompi', 'Wompi'),
+    ('epayco', 'ePayco'),
+    ('otro', 'Otro'),
+  ];
+
+  static String etiquetaMetodo(String id) {
+    for (final (clave, etiqueta) in metodosPago) {
+      if (clave == id) return etiqueta;
+    }
+    return 'Efectivo';
+  }
+
+  static double _redondear(double v) => (v * 100).round() / 100;
+
+  static ResumenCobro calcular({
+    required double subtotal,
+    double descuento = 0,
+    double propina = 0,
+    double recibido = 0,
+  }) {
+    final descSeguro = descuento < 0 ? 0.0 : (descuento > subtotal ? subtotal : _redondear(descuento));
+    final base = _redondear(subtotal - descSeguro);
+    final impuesto = _redondear(base * 0.08);
+    final propinaSegura = propina < 0 ? 0.0 : _redondear(propina);
+    final total = _redondear(base + impuesto + propinaSegura);
+    final diff = _redondear(recibido - total);
+    return ResumenCobro(
+      subtotal: _redondear(subtotal),
+      descuento: descSeguro,
+      base: base,
+      impuesto: impuesto,
+      propina: propinaSegura,
+      total: total,
+      cambio: diff > 0 ? diff : 0,
+      faltante: diff < 0 ? diff.abs() : 0,
+    );
+  }
+}
+
 class ComandaLogica {
+  static NivelEspera nivelEspera(DateTime creadoEn, {DateTime? ahora}) {
+    final minutos = (ahora ?? DateTime.now()).difference(creadoEn.toLocal()).inMinutes;
+    if (minutos >= 20) return NivelEspera.rojo;
+    if (minutos >= 10) return NivelEspera.ambar;
+    return NivelEspera.verde;
+  }
+
+  static String textoEspera(DateTime creadoEn, {DateTime? ahora}) {
+    final minutos = (ahora ?? DateTime.now()).difference(creadoEn.toLocal()).inMinutes;
+    if (minutos < 1) return 'Ahora';
+    if (minutos < 60) return '$minutos min';
+    return '${minutos ~/ 60} h ${minutos % 60} m';
+  }
   static const Map<String, String> etiquetas = {
     'pendiente': 'Pendiente',
     'en_preparacion': 'En cocina',

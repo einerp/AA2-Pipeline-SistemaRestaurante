@@ -4,12 +4,22 @@ import {
   CATEGORIAS_CONTABLES,
   ESTADOS_COMANDA,
   ESTADOS_MESA,
+  METODOS_PAGO,
+  calcularCuadrePorMetodo,
   calcularMetricasVentas,
   calcularResumenContable,
+  etiquetaMetodoPago,
+  nivelEsperaComanda,
   productosBajoStock,
   productosMasVendidos,
   resumenMesas,
 } from '../lib/restaurante.js';
+
+function badgeEspera(comanda) {
+  if (['facturada', 'cancelada', 'entregado'].includes(comanda.estado)) return '';
+  const espera = nivelEsperaComanda(comanda.creado_en);
+  return `<span class="wait-pill wait-${espera.nivel}" title="Tiempo desde recepción"><i class="bi bi-clock"></i>${espera.texto}</span>`;
+}
 
 function encabezadoVista(descripcion, accion = '') {
   return `<div class="page-heading"><div><h2>${descripcion.titulo}</h2><p>${descripcion.texto}</p></div>${accion}</div>`;
@@ -81,7 +91,7 @@ export function vistaComandas(estado) {
 
   return `${encabezadoVista(
     { titulo: 'Comandas y cocina', texto: 'Gestione pedidos en preparación y envíelos al punto de venta para facturar.' },
-    `<button class="btn btn-primary-brand" data-action="nueva-comanda" ${disabled}><i class="bi bi-plus-lg"></i>Nueva comanda</button>`,
+    `<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-view="cocina"><i class="bi bi-display"></i>Modo cocina (KDS)</button><button class="btn btn-primary-brand" data-action="nueva-comanda" ${disabled}><i class="bi bi-plus-lg"></i>Nueva comanda</button></div>`,
   )}
   ${avisoSqlPendiente(estado.sqlPendiente)}
   <div class="category-filters" aria-label="Filtrar comandas">
@@ -100,7 +110,10 @@ export function vistaComandas(estado) {
           <span class="invoice-number fw-bold">#${c.numero} · ${escapar(c.mesa_nombre)}</span>
           <small class="d-block text-secondary">${escapar(c.cliente_nombre)} · ${fecha(c.creado_en)}</small>
         </div>
-        <span class="comanda-badge estado-${c.estado}">${info.etiqueta}</span>
+        <div class="d-flex flex-column align-items-end gap-1">
+          <span class="comanda-badge estado-${c.estado}">${info.etiqueta}</span>
+          ${badgeEspera(c)}
+        </div>
       </div>
       ${pasoActual >= 0 ? `<div class="comanda-stepper" aria-label="Progreso de comanda">${etiquetasPaso.map((nombrePaso, idx) => `<div class="step-node ${idx <= pasoActual ? 'done' : ''} ${idx === pasoActual ? 'current' : ''}"><i></i><span>${nombrePaso}</span></div>`).join('')}</div>` : ''}
       <ul class="comanda-items">
@@ -117,6 +130,62 @@ export function vistaComandas(estado) {
       </div>
     </article>`;
   }).join('')}</section>` : `<section class="panel">${estadoVacio('fire', 'No hay comandas en esta vista', 'Cree una nueva comanda o envíe un pedido desde Mesas o POS.', estado.sqlPendiente ? '' : 'data-action="nueva-comanda"', 'Crear comanda')}</section>`}`;
+}
+
+export function vistaCocina(estado) {
+  const filtro = estado.filtroCocina || 'todas';
+  const enCocina = estado.comandas
+    .filter((c) => ['pendiente', 'en_preparacion', 'listo'].includes(c.estado))
+    .slice()
+    .sort((a, b) => Date.parse(a.creado_en) - Date.parse(b.creado_en));
+
+  const pendientes = enCocina.filter((c) => c.estado === 'pendiente').length;
+  const preparando = enCocina.filter((c) => c.estado === 'en_preparacion').length;
+  const listas = enCocina.filter((c) => c.estado === 'listo').length;
+  const criticas = enCocina.filter((c) => nivelEsperaComanda(c.creado_en).nivel === 'rojo').length;
+
+  const visibles = filtro === 'todas' ? enCocina : enCocina.filter((c) => c.estado === filtro);
+
+  return `${encabezadoVista(
+    { titulo: 'Monitor de cocina (KDS)', texto: 'Ordenado del pedido más antiguo al más reciente con semáforo de espera.' },
+    `<button class="btn btn-outline-brand" data-view="comandas"><i class="bi bi-fire"></i>Ver todas las comandas</button>`,
+  )}
+  ${avisoSqlPendiente(estado.sqlPendiente)}
+  <section class="mini-stats mb-4">
+    <div class="mini-stat"><span>Pendientes</span><strong>${pendientes}</strong></div>
+    <div class="mini-stat"><span>En preparación</span><strong class="text-danger">${preparando}</strong></div>
+    <div class="mini-stat"><span>Listas para servir</span><strong class="text-success">${listas}</strong></div>
+    <div class="mini-stat"><span>Demora (+20 min)</span><strong class="${criticas ? 'text-danger' : ''}">${criticas}</strong></div>
+  </section>
+  <div class="category-filters" aria-label="Filtrar cola de cocina">
+    <button class="filter-chip ${filtro === 'todas' ? 'active' : ''}" data-action="filtrar-cocina" data-id="todas">Todas (${enCocina.length})</button>
+    <button class="filter-chip ${filtro === 'pendiente' ? 'active' : ''}" data-action="filtrar-cocina" data-id="pendiente">Pendientes (${pendientes})</button>
+    <button class="filter-chip ${filtro === 'en_preparacion' ? 'active' : ''}" data-action="filtrar-cocina" data-id="en_preparacion">En cocina (${preparando})</button>
+    <button class="filter-chip ${filtro === 'listo' ? 'active' : ''}" data-action="filtrar-cocina" data-id="listo">Listas (${listas})</button>
+  </div>
+  ${visibles.length ? `<section class="kds-grid">${visibles.map((c) => {
+    const info = ESTADOS_COMANDA[c.estado] || ESTADOS_COMANDA.pendiente;
+    const espera = nivelEsperaComanda(c.creado_en);
+    return `<article class="kds-card card-estado-${c.estado} wait-border-${espera.nivel}">
+      <div class="comanda-head">
+        <div>
+          <span class="invoice-number fw-bold">#${c.numero} · ${escapar(c.mesa_nombre)}</span>
+          <small class="d-block text-secondary">${escapar(c.cliente_nombre)}</small>
+        </div>
+        <div class="d-flex flex-column align-items-end gap-1">
+          <span class="wait-pill wait-${espera.nivel}"><i class="bi bi-clock"></i>${espera.texto}</span>
+          <span class="comanda-badge estado-${c.estado}">${info.etiqueta}</span>
+        </div>
+      </div>
+      <ul class="comanda-items">
+        ${(c.detalle_comanda || []).map((d) => `<li><span class="fw-bold"><strong class="text-danger">${d.cantidad}×</strong> ${escapar(d.producto_nombre)}</span></li>`).join('')}
+      </ul>
+      ${c.notas ? `<p class="comanda-notes"><i class="bi bi-exclamation-circle me-1"></i>${escapar(c.notas)}</p>` : ''}
+      <div class="mt-auto pt-2">
+        <button class="btn btn-primary-brand w-100" data-action="avanzar-comanda-kds" data-id="${c.id}"><i class="bi bi-check2-circle"></i>${info.accion}</button>
+      </div>
+    </article>`;
+  }).join('')}</section>` : `<section class="panel">${estadoVacio('check2-circle', 'Cocina al día', 'No hay pedidos pendientes en preparación en este momento.', 'comandas', 'Ir a comandas')}</section>`}`;
 }
 
 export function vistaClientes(estado) {
@@ -201,11 +270,12 @@ export function vistaContabilidad(estado) {
   const filtro = estado.filtroContabilidad || 'todos';
   const movimientos = estado.movimientos || [];
   const resumen = calcularResumenContable(movimientos);
+  const cuadreMetodos = calcularCuadrePorMetodo(movimientos).filter((item) => item.cantidad > 0 || item.id === 'efectivo');
   const filtrados = filtro === 'todos' ? movimientos : movimientos.filter((m) => m.tipo === filtro);
   const disabled = estado.sqlPendiente ? 'disabled' : '';
 
   return `${encabezadoVista(
-    { titulo: 'Contabilidad y caja', texto: 'Controle ingresos de ventas, otros ingresos, gastos operativos y balance neto.' },
+    { titulo: 'Contabilidad y caja', texto: 'Controle ingresos de ventas, arqueo por método de pago, gastos y balance neto.' },
     `<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="exportar-contabilidad-csv" ${movimientos.length ? '' : 'disabled'}><i class="bi bi-download"></i>Exportar CSV</button><button class="btn btn-primary-brand" data-action="nuevo-movimiento" ${disabled}><i class="bi bi-plus-lg"></i>Registrar movimiento</button></div>`,
   )}
   ${avisoSqlPendiente(estado.sqlPendiente)}
@@ -214,12 +284,22 @@ export function vistaContabilidad(estado) {
     <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-arrow-down-left-circle"></i></div><span>Total ingresos</span><strong class="text-success">${formatoCOP(resumen.ingresos)}</strong><small>${resumen.cantidadIngresos} registros (incluye POS)</small></article>
     <article class="metric-card"><div class="metric-icon"><i class="bi bi-arrow-up-right-circle"></i></div><span>Total egresos</span><strong class="text-danger">${formatoCOP(resumen.egresos)}</strong><small>${resumen.cantidadEgresos} gastos operativos</small></article>
   </section>
+  <section class="panel mb-4">
+    <div class="panel-heading"><div><h3>Cuadre por método de pago</h3><p>Desglose de ingresos, egresos y saldo neto en caja</p></div></div>
+    <div class="cuadre-grid">
+      ${cuadreMetodos.map((c) => `<article class="cuadre-card">
+        <span>${escapar(c.etiqueta)}</span>
+        <strong class="${c.neto >= 0 ? 'text-success' : 'text-danger'}">${formatoCOP(c.neto)}</strong>
+        <small>Ingresos ${formatoCOP(c.ingresos)} · Egresos ${formatoCOP(c.egresos)}</small>
+      </article>`).join('')}
+    </div>
+  </section>
   <div class="category-filters" aria-label="Filtrar movimientos">
     <button class="filter-chip ${filtro === 'todos' ? 'active' : ''}" data-action="filtrar-movimiento" data-id="todos">Todos</button>
     <button class="filter-chip ${filtro === 'ingreso' ? 'active' : ''}" data-action="filtrar-movimiento" data-id="ingreso">Ingresos</button>
     <button class="filter-chip ${filtro === 'egreso' ? 'active' : ''}" data-action="filtrar-movimiento" data-id="egreso">Egresos</button>
   </div>
-  <section class="panel">${filtrados.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Fecha</th><th>Tipo</th><th>Categoría y concepto</th><th>Método</th><th class="text-end">Monto</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtrados.map((m) => `<tr><td>${fecha(m.fecha || m.creado_en)}</td><td><span class="state-pill ${m.tipo === 'egreso' ? 'inactive' : ''}">${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}</span></td><td><strong>${escapar(m.concepto)}</strong><small class="d-block text-secondary">${escapar(m.categoria)}${m.referencia ? ` · Ref. ${escapar(m.referencia)}` : ''}</small></td><td class="text-capitalize">${escapar(m.metodo_pago)}</td><td class="text-end amount ${m.tipo === 'ingreso' ? 'text-success' : 'text-danger'}">${m.tipo === 'ingreso' ? '+' : '-'}${formatoCOP(m.monto)}</td><td class="text-end"><button class="btn btn-sm btn-light text-danger" data-action="eliminar-movimiento" data-id="${m.id}" aria-label="Eliminar ${escapar(m.concepto)}"><i class="bi bi-trash3"></i></button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('journal-check', 'Sin movimientos contables', 'Al facturar en el POS se registran ingresos automáticamente, o agregue ingresos/gastos manuales.', estado.sqlPendiente ? '' : 'data-action="nuevo-movimiento"', 'Registrar movimiento')}</section>`;
+  <section class="panel">${filtrados.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Fecha</th><th>Tipo</th><th>Categoría y concepto</th><th>Método</th><th class="text-end">Monto</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtrados.map((m) => `<tr><td>${fecha(m.fecha || m.creado_en)}</td><td><span class="state-pill ${m.tipo === 'egreso' ? 'inactive' : ''}">${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}</span></td><td><strong>${escapar(m.concepto)}</strong><small class="d-block text-secondary">${escapar(m.categoria)}${m.referencia ? ` · Ref. ${escapar(m.referencia)}` : ''}</small></td><td>${escapar(etiquetaMetodoPago(m.metodo_pago))}</td><td class="text-end amount ${m.tipo === 'ingreso' ? 'text-success' : 'text-danger'}">${m.tipo === 'ingreso' ? '+' : '-'}${formatoCOP(m.monto)}</td><td class="text-end"><button class="btn btn-sm btn-light text-danger" data-action="eliminar-movimiento" data-id="${m.id}" aria-label="Eliminar ${escapar(m.concepto)}"><i class="bi bi-trash3"></i></button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('journal-check', 'Sin movimientos contables', 'Al facturar en el POS se registran ingresos automáticamente, o agregue ingresos/gastos manuales.', estado.sqlPendiente ? '' : 'data-action="nuevo-movimiento"', 'Registrar movimiento')}</section>`;
 }
 
 export function formularioMovimiento() {
@@ -227,7 +307,7 @@ export function formularioMovimiento() {
   return `<form data-form="movimiento" novalidate>
     <div class="row g-3">
       <div class="col-md-6"><label for="mov-tipo" class="form-label">Tipo</label><select class="form-select" id="mov-tipo" name="tipo" required><option value="egreso">Egreso (gasto / compra)</option><option value="ingreso">Ingreso adicional</option></select></div>
-      <div class="col-md-6"><label for="mov-metodo" class="form-label">Método de pago</label><select class="form-select" id="mov-metodo" name="metodo_pago" required><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option></select></div>
+      <div class="col-md-6"><label for="mov-metodo" class="form-label">Método de pago</label><select class="form-select" id="mov-metodo" name="metodo_pago" required>${METODOS_PAGO.map((m) => `<option value="${m.id}">${escapar(m.etiqueta)}</option>`).join('')}</select></div>
       <div class="col-md-6"><label for="mov-categoria" class="form-label">Categoría contable</label><input class="form-control" id="mov-categoria" name="categoria" list="lista-cat-contable" minlength="2" maxlength="60" required placeholder="Ej. Insumos y cocina"><datalist id="lista-cat-contable">${categorias.map((c) => `<option value="${escapar(c)}">`).join('')}</datalist></div>
       <div class="col-md-6"><label for="mov-monto" class="form-label">Monto COP</label><input class="form-control" id="mov-monto" name="monto" type="number" min="1" step="0.01" required placeholder="50000"></div>
       <div class="col-12"><label for="mov-concepto" class="form-label">Concepto</label><input class="form-control" id="mov-concepto" name="concepto" minlength="2" maxlength="120" required placeholder="Ej. Compra de verduras y proteínas"></div>

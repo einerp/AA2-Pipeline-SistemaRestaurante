@@ -1,4 +1,5 @@
 export const TASA_IMPUESTO = 0.08;
+export const METODOS_PAGO_POS = ['efectivo', 'transferencia', 'tarjeta', 'wompi', 'epayco', 'otro'];
 
 export function redondear(valor) {
   return Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
@@ -38,6 +39,36 @@ export function cambiarCantidad(carrito, productoId, delta) {
   });
 }
 
+export function calcularResumenCobro(carrito, opciones = {}, tasa = TASA_IMPUESTO) {
+  const { subtotal } = calcularTotales(carrito, tasa);
+  const descuentoRaw = Number(opciones.descuento ?? 0);
+  const propinaRaw = Number(opciones.propina ?? 0);
+  if (!Number.isFinite(descuentoRaw) || descuentoRaw < 0) throw new RangeError('El descuento no es válido.');
+  if (!Number.isFinite(propinaRaw) || propinaRaw < 0) throw new RangeError('La propina no es válida.');
+  const descuento = Math.min(redondear(descuentoRaw), subtotal);
+  const base = redondear(subtotal - descuento);
+  const impuesto = redondear(base * tasa);
+  const propina = redondear(propinaRaw);
+  const total = redondear(base + impuesto + propina);
+  return { subtotal, descuento, base, impuesto, propina, total };
+}
+
+export function calcularCambio(total, montoRecibido) {
+  const totalNum = redondear(total);
+  if (!Number.isFinite(totalNum) || totalNum < 0) throw new RangeError('El total no es válido.');
+  if (montoRecibido === '' || montoRecibido === null || montoRecibido === undefined) {
+    return { recibido: 0, cambio: 0, faltante: totalNum };
+  }
+  const recibido = redondear(montoRecibido);
+  if (!Number.isFinite(recibido) || recibido < 0) throw new RangeError('El monto recibido no es válido.');
+  const diferencia = redondear(recibido - totalNum);
+  return {
+    recibido,
+    cambio: diferencia > 0 ? diferencia : 0,
+    faltante: diferencia < 0 ? Math.abs(diferencia) : 0,
+  };
+}
+
 export function formatoCOP(valor) {
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(valor) || 0);
 }
@@ -46,9 +77,20 @@ export function prepararFactura(carrito, cliente) {
   if (!carrito.length) throw new RangeError('Agregue al menos un producto.');
   const nombre = cliente?.nombre?.trim();
   if (!nombre || nombre.length < 2) throw new RangeError('Ingrese el nombre del cliente.');
+  const resumen = calcularResumenCobro(carrito, {
+    descuento: cliente?.descuento ?? 0,
+    propina: cliente?.propina ?? 0,
+  });
+  const metodoRaw = String(cliente?.metodo_pago || 'efectivo').trim().toLowerCase();
+  const metodoPago = METODOS_PAGO_POS.includes(metodoRaw) ? metodoRaw : 'efectivo';
+  const referencia = cliente?.referencia_pago?.trim() || null;
   return {
     p_cliente_nombre: nombre,
     p_cliente_documento: cliente?.documento?.trim() || '222222222222',
     p_items: carrito.map(({ producto_id, cantidad }) => ({ producto_id, cantidad })),
+    p_metodo_pago: metodoPago,
+    p_descuento: resumen.descuento,
+    p_propina: resumen.propina,
+    p_referencia_pago: referencia,
   };
 }

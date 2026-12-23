@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { agregarAlCarrito, calcularTotales, cambiarCantidad, formatoCOP, prepararFactura } from '../../src/lib/pos.js';
+import {
+  agregarAlCarrito,
+  calcularCambio,
+  calcularResumenCobro,
+  calcularTotales,
+  cambiarCantidad,
+  formatoCOP,
+  prepararFactura,
+} from '../../src/lib/pos.js';
 
 const producto = { id: 'p1', nombre: 'Sopa del día', precio: 12000, stock: 3 };
 
@@ -57,4 +65,43 @@ test('exige productos y nombre del cliente para facturar', () => {
 
 test('presenta valores en pesos colombianos', () => {
   assert.match(formatoCOP(12000), /12\.000/);
+});
+
+test('calcula resumen de cobro con descuento, IVA y propina', () => {
+  const resumen = calcularResumenCobro(
+    [{ cantidad: 2, precio: 25000 }],
+    { descuento: 10000, propina: 5000 },
+  );
+  assert.deepEqual(resumen, {
+    subtotal: 50000,
+    descuento: 10000,
+    base: 40000,
+    impuesto: 3200,
+    propina: 5000,
+    total: 48200,
+  });
+  assert.throws(() => calcularResumenCobro([{ cantidad: 1, precio: 1000 }], { descuento: -1 }), /descuento/);
+  assert.throws(() => calcularResumenCobro([{ cantidad: 1, precio: 1000 }], { propina: -5 }), /propina/);
+});
+
+test('calcula cambio y faltante en pagos en efectivo', () => {
+  assert.deepEqual(calcularCambio(48200, 50000), { recibido: 50000, cambio: 1800, faltante: 0 });
+  assert.deepEqual(calcularCambio(48200, 40000), { recibido: 40000, cambio: 0, faltante: 8200 });
+  assert.deepEqual(calcularCambio(48200, ''), { recibido: 0, cambio: 0, faltante: 48200 });
+});
+
+test('prepara factura con método de pago digital, descuento, propina y referencia', () => {
+  const carrito = agregarAlCarrito([], producto);
+  const payload = prepararFactura(carrito, {
+    nombre: 'Laura',
+    documento: '999',
+    metodo_pago: 'wompi',
+    descuento: 2000,
+    propina: 1500,
+    referencia_pago: 'WMP-8891',
+  });
+  assert.equal(payload.p_metodo_pago, 'wompi');
+  assert.equal(payload.p_descuento, 2000);
+  assert.equal(payload.p_propina, 1500);
+  assert.equal(payload.p_referencia_pago, 'WMP-8891');
 });

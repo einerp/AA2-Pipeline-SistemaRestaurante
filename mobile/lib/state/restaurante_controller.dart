@@ -55,6 +55,22 @@ class RestauranteController extends ChangeNotifier {
     }
   }
 
+  Future<void> recargarSilencioso() async {
+    try {
+      final datos = await _service.cargarTodo();
+      categorias = datos.categorias;
+      productos = datos.productos;
+      mesas = datos.mesas;
+      clientes = datos.clientes;
+      comandas = datos.comandas;
+      facturas = datos.facturas;
+      error = null;
+      notifyListeners();
+    } catch (_) {
+      // Mantiene los datos actuales si ocurre un microcorte de red en segundo plano.
+    }
+  }
+
   Future<void> ejecutarAccion(Future<void> Function() accion) async {
     procesando = true;
     notifyListeners();

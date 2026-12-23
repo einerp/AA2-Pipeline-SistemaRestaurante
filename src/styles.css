@@ -310,3 +310,20 @@ h1, h2 { letter-spacing: -0.035em; }
 .status-pill i { box-shadow: 0 0 0 3px oklch(65% 0.14 150 / 0.25); }
 .content-area > * { animation: fadeSlideUp 220ms ease-out; }
 @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Semáforo de espera, KDS de cocina y Cuadre por método */
+.wait-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 20px; font-size: 0.7rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.wait-pill.wait-verde { background: oklch(93% 0.05 150); color: var(--forest-900); }
+.wait-pill.wait-ambar { background: oklch(94% 0.08 80); color: oklch(42% 0.12 65); }
+.wait-pill.wait-rojo { background: oklch(93% 0.07 25); color: oklch(45% 0.17 25); }
+
+.kds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.kds-card { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line); border-top: 4px solid var(--forest-700); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+.kds-card.wait-border-ambar { border-top-color: oklch(68% 0.15 75); }
+.kds-card.wait-border-rojo { border-top-color: oklch(55% 0.19 25); }
+
+.cuadre-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; padding: 18px 22px 22px; }
+.cuadre-card { padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); display: flex; flex-direction: column; gap: 4px; }
+.cuadre-card span { font-size: 0.74rem; font-weight: 700; color: var(--ink-600); }
+.cuadre-card strong { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cuadre-card small { font-size: 0.72rem; color: var(--ink-600); }

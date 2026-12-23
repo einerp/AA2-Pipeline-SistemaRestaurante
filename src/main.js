@@ -4,11 +4,20 @@ import 'bootstrap/dist/css/bootstrap.min.css';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './styles.css';
 import { Collapse, Modal, Toast } from 'bootstrap';
-import { agregarAlCarrito, calcularTotales, cambiarCantidad, formatoCOP, prepararFactura } from './lib/pos.js';
-import { cargarDatos, supabase, supabaseConfigurado } from './lib/supabase.js';
+import {
+  agregarAlCarrito,
+  calcularCambio,
+  calcularResumenCobro,
+  cambiarCantidad,
+  formatoCOP,
+  prepararFactura,
+} from './lib/pos.js';
+import { cargarDatos, supabase, supabaseConfigurado, suscribirTiempoReal } from './lib/supabase.js';
 import { escapar, fecha } from './lib/format.js';
 import {
+  METODOS_PAGO,
   comandaACarrito,
+  etiquetaMetodoPago,
   generarCSVContabilidad,
   generarCSVFacturas,
   prepararComanda,
@@ -23,6 +32,7 @@ import {
   formularioMesa,
   formularioMovimiento,
   vistaClientes,
+  vistaCocina,
   vistaComandas,
   vistaContabilidad,
   vistaMesas,
@@ -46,17 +56,27 @@ const estado = {
   categoriaPos: 'todas',
   busqueda: '',
   filtroComanda: 'activas',
+  filtroCocina: 'todas',
   filtroContabilidad: 'todos',
   comandaActivaId: null,
   mesaPosId: '',
   clientePos: { nombre: 'Consumidor final', documento: '222222222222' },
+  pagoPos: { metodo_pago: 'efectivo', descuento: 0, propina: 0, monto_recibido: '', referencia_pago: '' },
   modoAuth: 'login',
 };
+
+let desuscribirRealtime = null;
+let timerRealtime = null;
+
+function resetPagoPos() {
+  estado.pagoPos = { metodo_pago: 'efectivo', descuento: 0, propina: 0, monto_recibido: '', referencia_pago: '' };
+}
 
 const vistas = [
   ['resumen', 'grid-1x2-gap', 'Resumen'],
   ['mesas', 'grid-3x3-gap', 'Mesas'],
   ['comandas', 'fire', 'Comandas'],
+  ['cocina', 'display', 'Cocina (KDS)'],
   ['pos', 'cart3', 'Punto de venta'],
   ['categorias', 'tags', 'Categorías'],
   ['productos', 'box-seam', 'Productos'],
@@ -160,7 +180,7 @@ function renderShell() {
           <button class="btn btn-outline-secondary d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#menu-movil" aria-controls="menu-movil" aria-expanded="false" aria-label="Abrir menú"><i class="bi bi-list"></i></button>
           <div><p class="topbar-kicker">MESA LISTA</p><h1>${vistas.find(([id]) => id === estado.vista)?.[2]}</h1></div>
         </div>
-        <div class="topbar-actions"><span class="status-pill"><i></i>Supabase conectado</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
+        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
       </header>
       <nav id="menu-movil" class="collapse mobile-nav d-lg-none" aria-label="Navegación móvil">${navegacion()}</nav>
       <main id="contenido" class="content-area"></main>
@@ -179,6 +199,7 @@ function renderVista() {
   if (estado.vista === 'resumen') contenedor.innerHTML = vistaResumen();
   if (estado.vista === 'mesas') contenedor.innerHTML = vistaMesas(estado);
   if (estado.vista === 'comandas') contenedor.innerHTML = vistaComandas(estado);
+  if (estado.vista === 'cocina') contenedor.innerHTML = vistaCocina(estado);
   if (estado.vista === 'categorias') contenedor.innerHTML = vistaCategorias();
   if (estado.vista === 'productos') contenedor.innerHTML = vistaProductos();
   if (estado.vista === 'clientes') contenedor.innerHTML = vistaClientes(estado);
@@ -223,24 +244,60 @@ function vistaProductos() {
     <section class="panel">${estado.productos.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Inventario</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead><tbody>${estado.productos.map((p) => `<tr><td><strong>${escapar(p.nombre)}</strong><small class="d-block text-secondary">SKU ${escapar(p.sku)}</small></td><td>${escapar(p.categorias?.nombre || 'Sin categoría')}</td><td class="amount">${formatoCOP(p.precio)}</td><td><span class="stock-pill ${p.stock < 5 ? 'low' : ''}">${p.stock} und.</span></td><td><span class="state-pill ${p.activo ? '' : 'inactive'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-producto" data-id="${p.id}" aria-label="Editar ${escapar(p.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-producto" data-id="${p.id}" aria-label="Eliminar ${escapar(p.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('box-seam', 'El catálogo está vacío', 'Agregue un producto para comenzar a vender.', null, '')}</section>`;
 }
 
+function resumenTotalesHTML(resumen) {
+  return `<div><span>Subtotal</span><strong>${formatoCOP(resumen.subtotal)}</strong></div>
+    ${resumen.descuento > 0 ? `<div><span>Descuento</span><strong class="text-danger">-${formatoCOP(resumen.descuento)}</strong></div>` : ''}
+    <div><span>IVA académico (8 %)</span><strong>${formatoCOP(resumen.impuesto)}</strong></div>
+    ${resumen.propina > 0 ? `<div><span>Propina</span><strong class="text-success">+${formatoCOP(resumen.propina)}</strong></div>` : ''}
+    <div class="total-row"><span>Total</span><strong>${formatoCOP(resumen.total)}</strong></div>`;
+}
+
+function resumenCambioHTML(resumen) {
+  if (estado.pagoPos.metodo_pago !== 'efectivo') return '';
+  const calc = calcularCambio(resumen.total, estado.pagoPos.monto_recibido);
+  if (!estado.pagoPos.monto_recibido) return '<small class="text-secondary d-block mt-1">Ingrese el efectivo recibido para calcular el cambio.</small>';
+  return calc.faltante > 0
+    ? `<small class="text-danger fw-bold d-block mt-1">Faltan ${formatoCOP(calc.faltante)}</small>`
+    : `<small class="text-success fw-bold d-block mt-1">Cambio a devolver: ${formatoCOP(calc.cambio)}</small>`;
+}
+
+function actualizarResumenPosDOM() {
+  const resumen = calcularResumenCobro(estado.carrito, estado.pagoPos);
+  const totalesEl = document.querySelector('#pos-totales-live');
+  const cambioEl = document.querySelector('#pos-cambio-live');
+  const btnEl = document.querySelector('#btn-facturar-pos');
+  if (totalesEl) totalesEl.innerHTML = resumenTotalesHTML(resumen);
+  if (cambioEl) cambioEl.innerHTML = resumenCambioHTML(resumen);
+  if (btnEl) btnEl.innerHTML = `<i class="bi bi-check2-circle"></i>Facturar ${formatoCOP(resumen.total)}`;
+}
+
 function vistaPOS() {
   const productos = estado.productos.filter((p) => p.activo && (estado.categoriaPos === 'todas' || p.categoria_id === estado.categoriaPos) && p.nombre.toLowerCase().includes(estado.busqueda.toLowerCase()));
-  const totales = calcularTotales(estado.carrito);
-  return `${encabezadoVista({ titulo: 'Nueva venta', texto: 'Seleccione productos, asigne mesa o cliente y emita la factura o comanda.' })}
+  const totales = calcularResumenCobro(estado.carrito, estado.pagoPos);
+  const esEfectivo = estado.pagoPos.metodo_pago === 'efectivo';
+  return `${encabezadoVista({ titulo: 'Nueva venta', texto: 'Seleccione productos, asigne mesa o cliente, método de pago y emita la factura.' })}
     ${estado.comandaActivaId ? `<div class="alert alert-info d-flex align-items-center justify-content-between gap-2 mb-3"><span><i class="bi bi-fire me-2"></i>Cobrando comanda cargada en el carrito.</span><button type="button" class="btn btn-sm btn-outline-secondary" data-action="limpiar-pos">Desvincular</button></div>` : ''}
     <div class="pos-layout"><section class="pos-catalog"><div class="pos-tools"><div class="search-box"><i class="bi bi-search"></i><input type="search" class="form-control" id="buscar-producto" value="${escapar(estado.busqueda)}" placeholder="Buscar producto…" aria-label="Buscar producto"></div></div>
       <div class="category-filters" aria-label="Filtrar por categoría"><button class="filter-chip ${estado.categoriaPos === 'todas' ? 'active' : ''}" data-action="filtrar-categoria" data-id="todas">Todos</button>${estado.categorias.map((c) => `<button class="filter-chip ${estado.categoriaPos === c.id ? 'active' : ''}" data-action="filtrar-categoria" data-id="${c.id}">${escapar(c.nombre)}</button>`).join('')}</div>
       ${productos.length ? `<div class="product-grid">${productos.map((p) => `<button class="product-card" data-action="agregar-producto" data-id="${p.id}" ${p.stock < 1 ? 'disabled' : ''}><span class="product-letter">${escapar(p.nombre.charAt(0).toUpperCase())}</span><span class="product-info"><small>${escapar(p.categorias?.nombre || 'General')}</small><strong>${escapar(p.nombre)}</strong><b>${formatoCOP(p.precio)}</b><em class="${p.stock < 5 ? 'text-danger' : ''}">${p.stock ? `${p.stock} disponibles` : 'Agotado'}</em></span><span class="add-circle"><i class="bi bi-plus-lg"></i></span></button>`).join('')}</div>` : estadoVacio('search', 'No encontramos productos', 'Cambie el filtro o agregue productos activos al catálogo.', 'productos', 'Ir a productos')}
     </section><aside class="cart-panel"><div class="cart-heading"><div><h3>Pedido actual</h3><p>${estado.carrito.reduce((n, i) => n + i.cantidad, 0)} artículos</p></div><i class="bi bi-receipt"></i></div>
       <div class="cart-items">${estado.carrito.length ? estado.carrito.map((item) => `<div class="cart-item"><div class="cart-item-top"><strong>${escapar(item.nombre)}</strong><button data-action="quitar-item" data-id="${item.producto_id}" aria-label="Quitar ${escapar(item.nombre)}"><i class="bi bi-x-lg"></i></button></div><small>${formatoCOP(item.precio)} c/u</small><div class="cart-item-bottom"><div class="quantity-control"><button data-action="cantidad" data-id="${item.producto_id}" data-delta="-1" aria-label="Disminuir cantidad"><i class="bi bi-dash"></i></button><span>${item.cantidad}</span><button data-action="cantidad" data-id="${item.producto_id}" data-delta="1" aria-label="Aumentar cantidad"><i class="bi bi-plus"></i></button></div><strong>${formatoCOP(item.precio * item.cantidad)}</strong></div></div>`).join('') : '<div class="cart-empty"><i class="bi bi-basket2"></i><p>Su pedido está vacío</p><small>Toque un producto para agregarlo.</small></div>'}</div>
-      <div class="cart-totals"><div><span>Subtotal</span><strong>${formatoCOP(totales.subtotal)}</strong></div><div><span>IVA académico (8 %)</span><strong>${formatoCOP(totales.impuesto)}</strong></div><div class="total-row"><span>Total</span><strong>${formatoCOP(totales.total)}</strong></div></div>
+      <div class="cart-totals" id="pos-totales-live">${resumenTotalesHTML(totales)}</div>
       <form data-form="factura" class="checkout-form" novalidate>
         ${estado.mesas.length ? `<div class="mb-2"><label for="select-mesa-pos" class="form-label">Mesa (opcional)</label><select class="form-select" id="select-mesa-pos" name="mesa_id"><option value="">Para llevar / Sin mesa</option>${estado.mesas.map((m) => `<option value="${m.id}" ${estado.mesaPosId === m.id ? 'selected' : ''}>${escapar(m.nombre)} · ${escapar(m.estado)}</option>`).join('')}</select></div>` : ''}
         ${estado.clientes.length ? `<div class="mb-2"><label for="select-cliente-pos" class="form-label">Cliente guardado</label><select class="form-select" id="select-cliente-pos"><option value="">Ingresar manualmente</option>${estado.clientes.map((c) => `<option value="${c.id}">${escapar(c.nombre)} (${escapar(c.documento)})</option>`).join('')}</select></div>` : ''}
         <div class="mb-2"><label for="cliente-nombre" class="form-label">Cliente</label><input class="form-control" id="cliente-nombre" name="nombre" value="${escapar(estado.clientePos.nombre)}" minlength="2" required></div>
-        <div class="mb-3"><label for="cliente-documento" class="form-label">Documento</label><input class="form-control" id="cliente-documento" name="documento" value="${escapar(estado.clientePos.documento)}" required></div>
+        <div class="mb-2"><label for="cliente-documento" class="form-label">Documento</label><input class="form-control" id="cliente-documento" name="documento" value="${escapar(estado.clientePos.documento)}" required></div>
+        <div class="mb-2"><label for="pago-metodo" class="form-label">Método de pago</label><select class="form-select" id="pago-metodo" name="metodo_pago">${METODOS_PAGO.map((m) => `<option value="${m.id}" ${estado.pagoPos.metodo_pago === m.id ? 'selected' : ''}>${escapar(m.etiqueta)}</option>`).join('')}</select></div>
+        <div class="row g-2 mb-2">
+          <div class="col-6"><label for="pago-descuento" class="form-label">Descuento</label><input class="form-control" id="pago-descuento" name="descuento" type="number" min="0" step="100" value="${estado.pagoPos.descuento || ''}" placeholder="0"></div>
+          <div class="col-6"><label for="pago-propina" class="form-label">Propina</label><input class="form-control" id="pago-propina" name="propina" type="number" min="0" step="100" value="${estado.pagoPos.propina || ''}" placeholder="0"></div>
+        </div>
+        ${esEfectivo
+          ? `<div class="mb-3"><label for="pago-recibido" class="form-label">Efectivo recibido</label><input class="form-control" id="pago-recibido" name="monto_recibido" type="number" min="0" step="100" value="${escapar(estado.pagoPos.monto_recibido)}" placeholder="Ej. 50000"><div id="pos-cambio-live">${resumenCambioHTML(totales)}</div></div>`
+          : `<div class="mb-3"><label for="pago-referencia" class="form-label">Referencia ${escapar(etiquetaMetodoPago(estado.pagoPos.metodo_pago))}</label><input class="form-control" id="pago-referencia" name="referencia_pago" maxlength="80" value="${escapar(estado.pagoPos.referencia_pago)}" placeholder="Código o comprobante"></div>`}
         <div class="d-grid gap-2">
-          <button class="btn btn-primary-brand w-100" type="submit" ${estado.carrito.length ? '' : 'disabled'}><i class="bi bi-check2-circle"></i>Facturar ${formatoCOP(totales.total)}</button>
+          <button class="btn btn-primary-brand w-100" id="btn-facturar-pos" type="submit" ${estado.carrito.length ? '' : 'disabled'}><i class="bi bi-check2-circle"></i>Facturar ${formatoCOP(totales.total)}</button>
           ${!estado.sqlPendiente && !estado.comandaActivaId ? `<button class="btn btn-outline-brand w-100" type="button" data-action="enviar-pos-comanda" ${estado.carrito.length ? '' : 'disabled'}><i class="bi bi-fire"></i>Enviar a comanda</button>` : ''}
         </div>
       </form>
@@ -249,7 +306,7 @@ function vistaPOS() {
 
 function vistaFacturas() {
   return `${encabezadoVista({ titulo: 'Historial de facturas', texto: 'Consulte el detalle y vuelva a imprimir los comprobantes.' }, '<button class="btn btn-primary-brand" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva factura</button>')}
-    <section class="panel">${estado.facturas.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th>Artículos</th><th>Total</th><th class="text-end">Detalle</th></tr></thead><tbody>${estado.facturas.map((f) => `<tr><td><strong class="invoice-number">#${f.numero}</strong></td><td>${escapar(f.cliente_nombre)}<small class="d-block text-secondary">${escapar(f.cliente_documento)}</small></td><td>${fecha(f.creado_en)}</td><td>${f.detalle_factura.reduce((n, i) => n + i.cantidad, 0)}</td><td class="amount">${formatoCOP(f.total)}</td><td class="text-end"><button class="btn btn-sm btn-outline-brand" data-action="ver-factura" data-id="${f.id}"><i class="bi bi-eye"></i>Ver factura</button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('receipt', 'Todavía no hay facturas', 'Las ventas finalizadas aparecerán aquí.', 'pos', 'Crear primera factura')}</section>`;
+    <section class="panel">${estado.facturas.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Número</th><th>Cliente</th><th>Método</th><th>Fecha</th><th>Artículos</th><th>Total</th><th class="text-end">Detalle</th></tr></thead><tbody>${estado.facturas.map((f) => `<tr><td><strong class="invoice-number">#${f.numero}</strong></td><td>${escapar(f.cliente_nombre)}<small class="d-block text-secondary">${escapar(f.cliente_documento)}</small></td><td><span class="count-pill">${escapar(etiquetaMetodoPago(f.metodo_pago || 'efectivo'))}</span></td><td>${fecha(f.creado_en)}</td><td>${f.detalle_factura.reduce((n, i) => n + i.cantidad, 0)}</td><td class="amount">${formatoCOP(f.total)}</td><td class="text-end"><button class="btn btn-sm btn-outline-brand" data-action="ver-factura" data-id="${f.id}"><i class="bi bi-eye"></i>Ver factura</button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('receipt', 'Todavía no hay facturas', 'Las ventas finalizadas aparecerán aquí.', 'pos', 'Crear primera factura')}</section>`;
 }
 
 function abrirModal(titulo, contenido, grande = false) {
@@ -270,7 +327,9 @@ function modalProducto(producto = {}) {
 }
 
 function modalFactura(factura) {
-  abrirModal(`Factura #${factura.numero}`, `<div id="factura-imprimible" class="receipt"><div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>Comprobante académico de venta</p></div><div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div><p><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}</p><table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table><div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span><span>IVA académico: ${formatoCOP(factura.impuesto)}</span><strong>Total: ${formatoCOP(factura.total)}</strong></div><p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p></div><div class="d-flex justify-content-end gap-2 mt-4 no-print"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button><button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button></div>`, true);
+  const descuento = Number(factura.descuento || 0);
+  const propina = Number(factura.propina || 0);
+  abrirModal(`Factura #${factura.numero}`, `<div id="factura-imprimible" class="receipt"><div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>Comprobante académico de venta</p></div><div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div><p><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}<br><strong>Método:</strong> ${escapar(etiquetaMetodoPago(factura.metodo_pago || 'efectivo'))}${factura.referencia_pago ? `<br><strong>Referencia:</strong> ${escapar(factura.referencia_pago)}` : ''}</p><table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table><div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span>${descuento > 0 ? `<span>Descuento: -${formatoCOP(descuento)}</span>` : ''}<span>IVA académico: ${formatoCOP(factura.impuesto)}</span>${propina > 0 ? `<span>Propina: +${formatoCOP(propina)}</span>` : ''}<strong>Total: ${formatoCOP(factura.total)}</strong></div><p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p></div><div class="d-flex justify-content-end gap-2 mt-4 no-print"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button><button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button></div>`, true);
 }
 
 async function crearComandaEnSupabase(items, datos) {
@@ -326,7 +385,13 @@ document.addEventListener('click', async (event) => {
   try {
     if (action === 'cambiar-auth') { estado.modoAuth = estado.modoAuth === 'login' ? 'registro' : 'login'; renderAuth(); }
     if (action === 'ver-clave') { const input = document.querySelector('#password'); input.type = input.type === 'password' ? 'text' : 'password'; boton.innerHTML = `<i class="bi bi-${input.type === 'password' ? 'eye' : 'eye-slash'}"></i>`; }
-    if (action === 'logout') { await supabase.auth.signOut(); Object.assign(estado, { usuario: null, carrito: [], comandaActivaId: null, mesaPosId: '' }); renderAuth(); }
+    if (action === 'logout') {
+      if (desuscribirRealtime) { desuscribirRealtime(); desuscribirRealtime = null; }
+      await supabase.auth.signOut();
+      Object.assign(estado, { usuario: null, carrito: [], comandaActivaId: null, mesaPosId: '' });
+      resetPagoPos();
+      renderAuth();
+    }
     if (action === 'nueva-categoria') modalCategoria();
     if (action === 'editar-categoria') modalCategoria(estado.categorias.find((c) => c.id === id));
     if (action === 'nuevo-producto') modalProducto();
@@ -346,10 +411,16 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'nueva-comanda') abrirModal('Nueva comanda', formularioComanda(estado), true);
     if (action === 'filtrar-comanda') { estado.filtroComanda = id; renderVista(); }
+    if (action === 'filtrar-cocina') { estado.filtroCocina = id; renderVista(); }
     if (action === 'avanzar-comanda') {
       const comanda = estado.comandas.find((c) => c.id === id);
       const siguiente = siguienteEstadoComanda(comanda?.estado);
       if (siguiente) await ejecutar(() => supabase.from('ml_comandas').update({ estado: siguiente }).eq('id', id), `Comanda #${comanda.numero} actualizada.`, 'comandas');
+    }
+    if (action === 'avanzar-comanda-kds') {
+      const comanda = estado.comandas.find((c) => c.id === id);
+      const siguiente = siguienteEstadoComanda(comanda?.estado);
+      if (siguiente) await ejecutar(() => supabase.from('ml_comandas').update({ estado: siguiente }).eq('id', id), `Comanda #${comanda.numero} actualizada en cocina.`, 'cocina');
     }
     if (action === 'cancelar-comanda') {
       const comanda = estado.comandas.find((c) => c.id === id);
@@ -449,10 +520,20 @@ document.addEventListener('input', (event) => {
   }
   if (event.target.id === 'cliente-nombre') estado.clientePos.nombre = event.target.value;
   if (event.target.id === 'cliente-documento') estado.clientePos.documento = event.target.value;
+  if (event.target.id === 'pago-descuento') { estado.pagoPos.descuento = Number(event.target.value) || 0; actualizarResumenPosDOM(); }
+  if (event.target.id === 'pago-propina') { estado.pagoPos.propina = Number(event.target.value) || 0; actualizarResumenPosDOM(); }
+  if (event.target.id === 'pago-recibido') { estado.pagoPos.monto_recibido = event.target.value; actualizarResumenPosDOM(); }
+  if (event.target.id === 'pago-referencia') { estado.pagoPos.referencia_pago = event.target.value; }
 });
 
 document.addEventListener('change', (event) => {
   if (event.target.id === 'select-mesa-pos') estado.mesaPosId = event.target.value;
+  if (event.target.id === 'pago-metodo') {
+    estado.pagoPos.metodo_pago = event.target.value;
+    estado.pagoPos.monto_recibido = '';
+    estado.pagoPos.referencia_pago = '';
+    renderVista();
+  }
   if (event.target.id === 'select-cliente-pos') {
     const cliente = estado.clientes.find((c) => c.id === event.target.value);
     if (cliente) {
@@ -483,6 +564,7 @@ document.addEventListener('submit', async (event) => {
       estado.usuario = data.user;
       renderCarga();
       await refrescar('resumen');
+      activarRealtime();
       notificar(estado.modoAuth === 'registro' ? 'Cuenta creada correctamente.' : 'Sesión iniciada correctamente.');
     }
     if (form.dataset.form === 'categoria') {
@@ -536,6 +618,7 @@ document.addEventListener('submit', async (event) => {
       estado.comandaActivaId = null;
       estado.mesaPosId = '';
       estado.clientePos = { nombre: 'Consumidor final', documento: '222222222222' };
+      resetPagoPos();
       await refrescar('facturas');
       notificar(`Factura #${data.numero} creada e inventario actualizado.`);
       const factura = estado.facturas.find((f) => f.id === data.id);
@@ -548,6 +631,25 @@ document.addEventListener('submit', async (event) => {
   }
 });
 
+function activarRealtime() {
+  if (desuscribirRealtime) return;
+  desuscribirRealtime = suscribirTiempoReal(() => {
+    clearTimeout(timerRealtime);
+    timerRealtime = setTimeout(async () => {
+      if (!estado.usuario) return;
+      try {
+        const datos = await cargarDatos();
+        Object.assign(estado, datos);
+        if (['resumen', 'mesas', 'comandas', 'cocina'].includes(estado.vista)) {
+          renderShell();
+        }
+      } catch {
+        // Silencioso para no interrumpir la operación en curso
+      }
+    }, 350);
+  });
+}
+
 async function iniciar() {
   if (!supabaseConfigurado) { renderConfiguracion(); return; }
   renderCarga();
@@ -557,6 +659,10 @@ async function iniciar() {
     estado.usuario = data.session?.user || null;
     if (!estado.usuario) { renderAuth(); return; }
     await refrescar();
+    activarRealtime();
+    setInterval(() => {
+      if (estado.usuario && ['comandas', 'cocina'].includes(estado.vista)) renderVista();
+    }, 30000);
   } catch (error) {
     renderAuth();
     notificar(errorLegible(error), 'danger');

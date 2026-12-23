@@ -4,6 +4,7 @@ import '../models/modelos.dart';
 import '../services/restaurante_service.dart';
 import '../state/restaurante_controller.dart';
 import '../widgets/app_card.dart';
+import '../widgets/cobrar_comanda_sheet.dart';
 import '../widgets/comanda_card.dart';
 
 class ComandasScreen extends StatefulWidget {
@@ -63,28 +64,30 @@ class _ComandasScreenState extends State<ComandasScreen> {
   }
 
   Future<void> _cobrar(BuildContext context, Comanda c) async {
-    final confirmar = await showDialog<bool>(
+    final params = await showModalBottomSheet<CobroParams>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Cobrar comanda #${c.numero}'),
-        content: Text(
-          'Se emitirá la factura para ${c.clienteNombre} y se descontará el inventario.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Facturar')),
-        ],
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
+      builder: (_) => CobrarComandaSheet(comanda: c),
     );
-    if (confirmar != true) return;
+    if (params == null) return;
     try {
       int numeroFactura = 0;
       await widget.controller.ejecutarAccion(() async {
-        numeroFactura = await widget.service.facturarComanda(c);
+        numeroFactura = await widget.service.facturarComanda(
+          c,
+          metodoPago: params.metodoPago,
+          descuento: params.descuento,
+          propina: params.propina,
+          referenciaPago: params.referenciaPago,
+        );
       });
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Factura #$numeroFactura emitida.')),
+          SnackBar(content: Text('Factura #$numeroFactura emitida (${CobroLogica.etiquetaMetodo(params.metodoPago)}).')),
         );
       }
     } catch (e) {

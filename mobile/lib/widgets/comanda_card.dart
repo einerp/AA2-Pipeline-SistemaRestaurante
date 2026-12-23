@@ -110,7 +110,16 @@ class ComandaCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              EstadoBadge.comanda(comanda.estado, etiquetaEstado),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  EstadoBadge.comanda(comanda.estado, etiquetaEstado),
+                  if (comanda.esActiva) ...[
+                    const SizedBox(height: 5),
+                    _SemaforoEspera(creadoEn: comanda.creadoEn),
+                  ],
+                ],
+              ),
             ],
           ),
           if (paso >= 0) ...[
@@ -311,6 +320,50 @@ class _ProgresoComanda extends StatelessWidget {
           ],
         );
       }),
+    );
+  }
+}
+
+class _SemaforoEspera extends StatelessWidget {
+  final DateTime creadoEn;
+
+  const _SemaforoEspera({required this.creadoEn});
+
+  @override
+  Widget build(BuildContext context) {
+    final nivel = ComandaLogica.nivelEspera(creadoEn);
+    final texto = ComandaLogica.textoEspera(creadoEn);
+    final (bg, fg, dot) = switch (nivel) {
+      NivelEspera.verde => (AppColors.sage50, AppColors.forest900, AppColors.success),
+      NivelEspera.ambar => (const Color(0xFFFEF3C7), const Color(0xFF92400E), const Color(0xFFD97706)),
+      NivelEspera.rojo => (const Color(0xFFFEE2E2), AppColors.danger, AppColors.danger),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            texto,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: fg,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

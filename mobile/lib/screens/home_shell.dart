@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/theme/app_theme.dart';
@@ -19,6 +20,9 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   late final RestauranteService _service;
   late final RestauranteController _controller;
+  RealtimeChannel? _canalRealtime;
+  Timer? _debounceRealtime;
+  Timer? _relojEspera;
   int _tabIndex = 0;
 
   @override
@@ -26,10 +30,25 @@ class _HomeShellState extends State<HomeShell> {
     super.initState();
     _service = RestauranteService(Supabase.instance.client);
     _controller = RestauranteController(_service)..cargar();
+    _canalRealtime = _service.suscribirTiempoReal(() {
+      _debounceRealtime?.cancel();
+      _debounceRealtime = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) _controller.recargarSilencioso();
+      });
+    });
+    _relojEspera = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && _tabIndex == 0) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _debounceRealtime?.cancel();
+    _relojEspera?.cancel();
+    final canal = _canalRealtime;
+    if (canal != null) {
+      _service.cancelarSuscripcion(canal);
+    }
     _controller.dispose();
     super.dispose();
   }
@@ -180,7 +199,7 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 Text(titulos[_tabIndex]),
                 const Text(
-                  'Mesa Lista · Operación móvil',
+                  'Mesa Lista · En vivo Realtime',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: Colors.white70),
                 ),
               ],

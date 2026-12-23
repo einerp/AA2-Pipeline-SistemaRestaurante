@@ -15,6 +15,31 @@ export const ESTADOS_COMANDA = {
   cancelada: { etiqueta: 'Cancelada', siguiente: null, accion: null },
 };
 
+export const METODOS_PAGO = [
+  { id: 'efectivo', etiqueta: 'Efectivo' },
+  { id: 'transferencia', etiqueta: 'Transferencia / Nequi / Daviplata' },
+  { id: 'tarjeta', etiqueta: 'Tarjeta' },
+  { id: 'wompi', etiqueta: 'Wompi' },
+  { id: 'epayco', etiqueta: 'ePayco' },
+  { id: 'otro', etiqueta: 'Otro' },
+];
+
+export function etiquetaMetodoPago(id) {
+  return METODOS_PAGO.find((m) => m.id === id)?.etiqueta || id || 'Efectivo';
+}
+
+export function nivelEsperaComanda(creadoEn, ahora = Date.now()) {
+  const inicio = creadoEn instanceof Date ? creadoEn.getTime() : Date.parse(creadoEn);
+  const referencia = ahora instanceof Date ? ahora.getTime() : Number(ahora);
+  if (!Number.isFinite(inicio) || !Number.isFinite(referencia)) {
+    return { minutos: 0, nivel: 'verde', texto: 'Ahora' };
+  }
+  const minutos = Math.max(0, Math.floor((referencia - inicio) / 60000));
+  const nivel = minutos >= 20 ? 'rojo' : minutos >= 10 ? 'ambar' : 'verde';
+  const texto = minutos < 1 ? 'Ahora' : minutos < 60 ? `${minutos} min` : `${Math.floor(minutos / 60)} h ${minutos % 60} m`;
+  return { minutos, nivel, texto };
+}
+
 export function resumenMesas(mesas) {
   if (!Array.isArray(mesas)) throw new TypeError('Las mesas deben ser una lista.');
   return mesas.reduce(
@@ -189,6 +214,23 @@ export function calcularResumenContable(movimientos) {
   };
 }
 
+export function calcularCuadrePorMetodo(movimientos) {
+  if (!Array.isArray(movimientos)) throw new TypeError('Los movimientos deben ser una lista.');
+  const mapa = new Map(
+    METODOS_PAGO.map((m) => [m.id, { id: m.id, etiqueta: m.etiqueta, ingresos: 0, egresos: 0, neto: 0, cantidad: 0 }]),
+  );
+  for (const mov of movimientos) {
+    const clave = mapa.has(mov.metodo_pago) ? mov.metodo_pago : 'otro';
+    const fila = mapa.get(clave);
+    const monto = Number(mov.monto) || 0;
+    if (mov.tipo === 'ingreso') fila.ingresos = redondear(fila.ingresos + monto);
+    else if (mov.tipo === 'egreso') fila.egresos = redondear(fila.egresos + monto);
+    fila.neto = redondear(fila.ingresos - fila.egresos);
+    fila.cantidad += 1;
+  }
+  return [...mapa.values()];
+}
+
 export function prepararMovimientoContable(datos = {}) {
   const tipo = datos.tipo;
   if (tipo !== 'ingreso' && tipo !== 'egreso') {
@@ -200,7 +242,7 @@ export function prepararMovimientoContable(datos = {}) {
   if (!categoria || categoria.length < 2) throw new RangeError('La categoría contable es obligatoria.');
   if (!concepto || concepto.length < 2) throw new RangeError('El concepto es obligatorio.');
   if (!Number.isFinite(monto) || monto <= 0) throw new RangeError('El monto debe ser mayor que cero.');
-  const metodos = ['efectivo', 'transferencia', 'tarjeta', 'otro'];
+  const metodos = METODOS_PAGO.map((m) => m.id);
   const metodoPago = metodos.includes(datos.metodo_pago) ? datos.metodo_pago : 'efectivo';
   return {
     tipo,
