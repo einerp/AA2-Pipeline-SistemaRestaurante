@@ -68,6 +68,12 @@ const estado = {
 
 let desuscribirRealtime = null;
 let timerRealtime = null;
+const enlaceRecuperacionDetectado =
+  window.location.hash.includes('type=recovery') || window.location.search.includes('type=recovery');
+
+if (enlaceRecuperacionDetectado) {
+  estado.modoAuth = 'nueva_clave';
+}
 
 function resetPagoPos() {
   estado.pagoPos = { metodo_pago: 'efectivo', descuento: 0, propina: 0, monto_recibido: '', referencia_pago: '' };
@@ -215,7 +221,7 @@ function renderShell() {
       <div class="brand-logo brand-logo-light"><i class="bi bi-egg-fried"></i><span>Mesa Lista</span></div>
       <p class="sidebar-label">GESTIÓN DEL RESTAURANTE</p>
       <nav class="sidebar-nav" aria-label="Navegación principal">${navegacion()}</nav>
-      <div class="sidebar-footer"><div class="avatar">${escapar(nombre.charAt(0).toUpperCase())}</div><div class="user-data"><strong>${escapar(nombre)}</strong><small>${escapar(estado.usuario.email)}</small></div><button type="button" class="btn-icon-dark" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
+      <div class="sidebar-footer"><div class="avatar">${escapar(nombre.charAt(0).toUpperCase())}</div><div class="user-data"><strong>${escapar(nombre)}</strong><small>${escapar(estado.usuario.email)}</small></div><button type="button" class="btn-icon-dark" data-action="cambiar-clave-modal" aria-label="Cambiar contraseña" title="Cambiar contraseña"><i class="bi bi-key"></i></button><button type="button" class="btn-icon-dark" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
     </aside>
     <div class="workspace">
       <header class="topbar">
@@ -223,7 +229,7 @@ function renderShell() {
           <button class="btn btn-outline-secondary d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#menu-movil" aria-controls="menu-movil" aria-expanded="false" aria-label="Abrir menú"><i class="bi bi-list"></i></button>
           <div><p class="topbar-kicker">MESA LISTA</p><h1>${vistas.find(([id]) => id === estado.vista)?.[2]}</h1></div>
         </div>
-        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
+        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="cambiar-clave-modal" aria-label="Cambiar contraseña"><i class="bi bi-key"></i></button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
       </header>
       <nav id="menu-movil" class="collapse mobile-nav d-lg-none" aria-label="Navegación móvil">${navegacion()}</nav>
       <main id="contenido" class="content-area"></main>
@@ -438,6 +444,9 @@ document.addEventListener('click', async (event) => {
       const { error } = await supabase.auth.resetPasswordForEmail(estado.emailRecuperacion, { redirectTo: window.location.origin });
       if (error) throw error;
       notificar(`Reenviamos el código a ${estado.emailRecuperacion}.`, 'info');
+    }
+    if (action === 'cambiar-clave-modal') {
+      abrirModal('Cambiar contraseña', `<form data-form="cambiar-clave-sesion" novalidate><div class="mb-3"><label for="password" class="form-label">Nueva contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div><div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar clave</button></div></form>`);
     }
     if (action === 'ver-clave') { const input = document.querySelector('#password'); input.type = input.type === 'password' ? 'text' : 'password'; boton.innerHTML = `<i class="bi bi-${input.type === 'password' ? 'eye' : 'eye-slash'}"></i>`; }
     if (action === 'logout') {
@@ -658,6 +667,12 @@ document.addEventListener('submit', async (event) => {
       activarRealtime();
       notificar('Contraseña actualizada correctamente.');
     }
+    if (form.dataset.form === 'cambiar-clave-sesion') {
+      const { error } = await supabase.auth.updateUser({ password: datos.password });
+      if (error) throw error;
+      Modal.getInstance(document.querySelector('#modal-app'))?.hide();
+      notificar('Contraseña actualizada correctamente.');
+    }
     if (form.dataset.form === 'categoria') {
       const valores = { nombre: datos.nombre.trim(), descripcion: datos.descripcion.trim() || null };
       await ejecutar(() => form.dataset.id ? supabase.from('ml_categorias').update(valores).eq('id', form.dataset.id) : supabase.from('ml_categorias').insert(valores), 'Categoría guardada.', 'categorias');
@@ -753,7 +768,11 @@ async function iniciar() {
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
-    if (estado.modoAuth === 'nueva_clave') { renderAuth(); return; }
+    if (estado.modoAuth === 'nueva_clave' || enlaceRecuperacionDetectado) {
+      estado.modoAuth = 'nueva_clave';
+      renderAuth();
+      return;
+    }
     estado.usuario = data.session?.user || null;
     if (!estado.usuario) { renderAuth(); return; }
     await refrescar();
