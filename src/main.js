@@ -887,7 +887,11 @@ document.addEventListener('click', async (event) => {
         });
       }
     }
-    if (action === 'imprimir') window.print();
+    if (action === 'imprimir') {
+      document.body.classList.add('printing-receipt');
+      window.addEventListener('afterprint', () => document.body.classList.remove('printing-receipt'), { once: true });
+      window.print();
+    }
     if (action === 'imprimir-reporte') {
       document.body.classList.add('printing-report');
       window.addEventListener('afterprint', () => document.body.classList.remove('printing-report'), { once: true });

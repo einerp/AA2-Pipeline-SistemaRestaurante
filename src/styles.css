@@ -214,6 +214,9 @@ h1, h2 { letter-spacing: -0.035em; }
 .receipt-thermal .receipt-client { font-size: 0.74rem; margin-bottom: 8px; }
 .receipt-thermal .table { font-size: 0.74rem; margin-bottom: 10px; }
 .receipt-thermal .table th, .receipt-thermal .table td { padding: 4px 2px; }
+.receipt-thermal .table th:nth-child(2), .receipt-thermal .table td:nth-child(2),
+.receipt-thermal .table th:last-child, .receipt-thermal .table td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.receipt-thermal .table td:first-child { word-break: break-word; }
 .receipt-thermal .receipt-total { font-size: 0.76rem; padding-top: 10px; }
 .receipt-thermal .receipt-total strong { font-size: 0.96rem; }
 .receipt-brand { padding-bottom: 20px; border-bottom: 2px dashed var(--line); text-align: center; }
@@ -259,12 +262,41 @@ h1, h2 { letter-spacing: -0.035em; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+@page pos80 { size: 80mm auto; margin: 2mm; }
+@page pos58 { size: 58mm auto; margin: 1.5mm; }
 @media print {
   body * { visibility: hidden !important; }
+  body.printing-receipt { background: white !important; min-width: 0 !important; }
+  body.printing-receipt #app,
+  body.printing-receipt #alerta-pedido-root,
+  body.printing-receipt #toast-root,
+  body.printing-receipt .modal-backdrop,
+  body.printing-receipt .modal-header { display: none !important; }
+  body.printing-receipt .modal,
+  body.printing-receipt .modal-dialog,
+  body.printing-receipt .modal-content,
+  body.printing-receipt .modal-body {
+    position: static !important;
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    background: transparent !important;
+  }
   #factura-imprimible, #factura-imprimible * { visibility: visible !important; }
-  #factura-imprimible { position: absolute; inset: 0; width: 100%; max-width: none; padding: 24px; background: white; color: black; }
-  #factura-imprimible.receipt-80 { width: 76mm; padding: 4mm; border: 0; }
-  #factura-imprimible.receipt-58 { width: 54mm; padding: 2.5mm; border: 0; font-size: 10px; }
+  #factura-imprimible { position: static; width: 100%; max-width: none; margin: 0; padding: 16px; background: white; color: black; }
+  #factura-imprimible.receipt-thermal,
+  #factura-imprimible.receipt-thermal * { color: #000 !important; border-color: #000 !important; }
+  #factura-imprimible.receipt-thermal .receipt-brand { border-bottom: 1px dashed #000 !important; }
+  #factura-imprimible.receipt-thermal .receipt-total { border-top: 1px dashed #000 !important; }
+  #factura-imprimible.receipt-80 { page: pos80; width: 74mm; padding: 1.5mm; border: 0; }
+  #factura-imprimible.receipt-58 { page: pos58; width: 53mm; padding: 1mm; border: 0; font-size: 10px; }
   body.printing-report #reporte-imprimible, body.printing-report #reporte-imprimible * { visibility: visible !important; }
   body.printing-report #reporte-imprimible { position: absolute; inset: 0; width: 100%; padding: 24px; background: white; color: black; }
   .no-print { display: none !important; }
