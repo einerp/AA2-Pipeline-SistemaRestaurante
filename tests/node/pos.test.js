@@ -122,8 +122,15 @@ test('genera texto y enlace de WhatsApp para factura POS', () => {
     total: 31080,
     detalle_factura: [{ cantidad: 1, producto_nombre: 'Bandeja paisa', subtotal: 28000 }],
   };
-  const texto = generarTextoWhatsAppFactura(factura, { negocio: 'Mesa Lista', metodoEtiqueta: 'Wompi' });
-  assert.match(texto, /\*Mesa Lista · Factura #15\*/);
+  const texto = generarTextoWhatsAppFactura(factura, {
+    negocio: 'El Rancho',
+    direccion: 'Cra 15 # 24-10',
+    telefonoEmpresa: '3001112233',
+    metodoEtiqueta: 'Wompi',
+  });
+  assert.match(texto, /\*El Rancho · Factura #15\*/);
+  assert.match(texto, /Dir: Cra 15 # 24-10/);
+  assert.match(texto, /Tel: 3001112233/);
   assert.match(texto, /Bandeja paisa/);
   assert.match(texto, /Descuento: -/);
   assert.match(texto, /Propina: \+/);

@@ -496,6 +496,14 @@ function vistaFacturas() {
 }
 
 function abrirModal(titulo, contenido, grande = false) {
+  const previo = document.querySelector('#modal-app');
+  if (previo) {
+    Modal.getInstance(previo)?.dispose();
+    document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove());
+    document.body.classList.remove('modal-open');
+    document.body.style.removeProperty('overflow');
+    document.body.style.removeProperty('padding-right');
+  }
   modalRoot.innerHTML = `<div class="modal fade" id="modal-app" tabindex="-1" aria-labelledby="modal-title" aria-hidden="true"><div class="modal-dialog modal-dialog-centered ${grande ? 'modal-lg' : ''}"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-4" id="modal-title">${titulo}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body">${contenido}</div></div></div></div>`;
   const elemento = document.querySelector('#modal-app');
   const modal = new Modal(elemento);
@@ -512,14 +520,31 @@ function modalProducto(producto = {}) {
   abrirModal(producto.id ? 'Editar producto' : 'Nuevo producto', `<form data-form="producto" data-id="${producto.id || ''}" novalidate><div class="row g-3"><div class="col-12"><label for="producto-nombre" class="form-label">Nombre del producto</label><input class="form-control" id="producto-nombre" name="nombre" value="${escapar(producto.nombre)}" maxlength="90" required placeholder="Ej. Bandeja paisa"></div><div class="col-md-6"><label for="producto-sku" class="form-label">SKU</label><input class="form-control" id="producto-sku" name="sku" value="${escapar(producto.sku)}" maxlength="30" required placeholder="PF-001"></div><div class="col-md-6"><label for="producto-categoria" class="form-label">Categoría</label><select class="form-select" id="producto-categoria" name="categoria_id" required>${estado.categorias.map((c) => `<option value="${c.id}" ${producto.categoria_id === c.id ? 'selected' : ''}>${escapar(c.nombre)}</option>`).join('')}</select></div><div class="col-md-6"><label for="producto-precio" class="form-label">Precio COP</label><input class="form-control" id="producto-precio" name="precio" type="number" min="0" step="0.01" value="${producto.precio ?? ''}" required></div><div class="col-md-6"><label for="producto-stock" class="form-label">Inventario</label><input class="form-control" id="producto-stock" name="stock" type="number" min="0" step="1" value="${producto.stock ?? 0}" required></div><div class="col-12"><div class="form-check form-switch"><input class="form-check-input" id="producto-activo" name="activo" type="checkbox" ${producto.activo === false ? '' : 'checked'}><label class="form-check-label" for="producto-activo">Disponible para la venta</label></div></div></div><div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar producto</button></div></form>`);
 }
 
+function datosEmpresaActual() {
+  const meta = estado.usuario?.user_metadata || {};
+  return {
+    nombre: meta.nombre?.trim() || '',
+    direccion: meta.direccion?.trim() || '',
+    telefono: meta.telefono?.trim() || '',
+  };
+}
+
 function modalFactura(factura) {
   const descuento = Number(factura.descuento || 0);
   const propina = Number(factura.propina || 0);
   const clienteGuardado = estado.clientes.find((c) => c.documento === factura.cliente_documento);
   const metodoEtiqueta = etiquetaMetodoPago(factura.metodo_pago || 'efectivo');
-  const negocio = nombreUsuarioActual();
+  const empresa = datosEmpresaActual();
+  const nombreEmpresa = empresa.nombre || 'Mesa Lista';
+  const subtituloEmpresa = [
+    empresa.direccion,
+    empresa.telefono ? `Tel. ${empresa.telefono}` : '',
+  ].filter(Boolean).join(' · ') || 'Comprobante de venta POS';
+
   const whatsappHref = urlWhatsAppFactura(factura, {
-    negocio: negocio === 'Usuario' ? 'Mesa Lista' : `Mesa Lista · ${negocio}`,
+    negocio: nombreEmpresa,
+    direccion: empresa.direccion,
+    telefonoEmpresa: empresa.telefono,
     metodoEtiqueta,
     telefono: clienteGuardado?.telefono || '',
   });
@@ -530,24 +555,28 @@ function modalFactura(factura) {
       <button type="button" class="filter-chip" data-action="formato-factura" data-id="58mm">Tirilla 58 mm</button>
     </div>
     <div id="factura-imprimible" class="receipt">
-      <div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>${escapar(negocio !== 'Usuario' ? negocio : 'Comprobante de venta POS')}</p></div>
+      <div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>${escapar(nombreEmpresa)}</h3><p>${escapar(subtituloEmpresa)}</p></div>
       <div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div>
       <p class="receipt-client"><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}<br><strong>Método:</strong> ${escapar(metodoEtiqueta)}${factura.referencia_pago ? `<br><strong>Referencia:</strong> ${escapar(factura.referencia_pago)}` : ''}</p>
       <table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table>
       <div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span>${descuento > 0 ? `<span>Descuento: -${formatoCOP(descuento)}</span>` : ''}<span>IVA académico (8 %): ${formatoCOP(factura.impuesto)}</span>${propina > 0 ? `<span>Propina: +${formatoCOP(propina)}</span>` : ''}<strong>Total: ${formatoCOP(factura.total)}</strong></div>
       <p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p>
     </div>
-    <div class="d-flex flex-wrap justify-content-end gap-2 mt-4 no-print">
-      <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button>
-      <a class="btn btn-outline-brand" href="${whatsappHref}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i>Enviar por WhatsApp</a>
-      <button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 no-print">
+      <button type="button" class="btn btn-text" data-action="ver-perfil"><i class="bi bi-pencil"></i>Datos empresa</button>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button>
+        <a class="btn btn-outline-brand" href="${whatsappHref}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i>Enviar por WhatsApp</a>
+        <button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button>
+      </div>
     </div>`, true);
 }
 
 function modalPerfil() {
   const nombre = nombreUsuarioActual();
+  const empresa = datosEmpresaActual();
   const creado = estado.usuario?.created_at ? fecha(estado.usuario.created_at) : 'Cuenta activa';
-  abrirModal('Mi perfil', `<div class="profile-summary">
+  abrirModal('Mi perfil y datos de empresa', `<div class="profile-summary">
       <div class="profile-avatar-lg">${escapar(nombre.charAt(0).toUpperCase())}</div>
       <div>
         <h3 class="fs-5 fw-bold mb-1">${escapar(nombre)}</h3>
@@ -561,10 +590,22 @@ function modalPerfil() {
       <div class="mini-stat"><span>Facturas</span><strong>${estado.facturas.length}</strong></div>
     </div>
     <form data-form="actualizar-perfil" novalidate class="mb-3">
-      <label for="perfil-nombre" class="form-label">Nombre visible / Restaurante</label>
-      <div class="input-group">
-        <input class="form-control" id="perfil-nombre" name="nombre" value="${escapar(estado.usuario?.user_metadata?.nombre || '')}" minlength="2" maxlength="60" required placeholder="Ej. Restaurante La Palma">
-        <button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar</button>
+      <div class="row g-2">
+        <div class="col-12">
+          <label for="perfil-nombre" class="form-label">Nombre de la empresa / restaurante</label>
+          <input class="form-control" id="perfil-nombre" name="nombre" value="${escapar(empresa.nombre)}" minlength="2" maxlength="60" required placeholder="Ej. Restaurante El Rancho">
+        </div>
+        <div class="col-md-7">
+          <label for="perfil-direccion" class="form-label">Dirección (para facturación)</label>
+          <input class="form-control" id="perfil-direccion" name="direccion" value="${escapar(empresa.direccion)}" maxlength="120" placeholder="Ej. Cra 15 # 24-10">
+        </div>
+        <div class="col-md-5">
+          <label for="perfil-telefono" class="form-label">Teléfono</label>
+          <input class="form-control" id="perfil-telefono" name="telefono" value="${escapar(empresa.telefono)}" maxlength="30" placeholder="Ej. 300 000 0000">
+        </div>
+      </div>
+      <div class="d-flex justify-content-end mt-3">
+        <button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar datos</button>
       </div>
     </form>
     <div class="d-flex flex-wrap justify-content-between gap-2 pt-3 border-top">
@@ -1033,12 +1074,16 @@ document.addEventListener('submit', async (event) => {
     }
     if (form.dataset.form === 'actualizar-perfil') {
       const nombre = datos.nombre.trim();
-      const { data, error } = await supabase.auth.updateUser({ data: { nombre } });
+      const direccion = (datos.direccion || '').trim();
+      const telefono = (datos.telefono || '').trim();
+      const { data, error } = await supabase.auth.updateUser({
+        data: { nombre, direccion, telefono },
+      });
       if (error) throw error;
       estado.usuario = data.user;
       Modal.getInstance(document.querySelector('#modal-app'))?.hide();
       renderShell();
-      notificar('Perfil actualizado.');
+      notificar('Datos de empresa y perfil actualizados.');
     }
     if (form.dataset.form === 'categoria') {
       const valores = { nombre: datos.nombre.trim(), descripcion: datos.descripcion.trim() || null };
