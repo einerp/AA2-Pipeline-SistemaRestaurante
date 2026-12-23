@@ -65,6 +65,10 @@ h1, h2 { letter-spacing: -0.035em; }
 .auth-switch button { min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--forest-700); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
 .auth-forgot-btn { padding: 4px 2px; border: 0; background: transparent; color: var(--forest-700); font-size: 0.84rem; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .auth-forgot-btn:hover { color: var(--coral-700); }
+.user-profile-btn { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 6px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; transition: background-color 160ms ease-out; }
+.user-profile-btn:hover { background: oklch(40% 0.055 165); }
+.profile-summary { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; background: var(--canvas); border: 1px solid var(--line); }
+.profile-avatar-lg { display: grid; place-items: center; flex: 0 0 auto; width: 54px; height: 54px; border-radius: 50%; background: var(--forest-950); color: var(--surface); font-size: 1.4rem; font-weight: 800; }
 .auth-security { display: flex; justify-content: center; align-items: center; gap: 8px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-600); font-size: 0.78rem; }
 .config-card { max-width: 760px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); }
 .config-card h1 { font-size: 2.4rem; font-weight: 800; }

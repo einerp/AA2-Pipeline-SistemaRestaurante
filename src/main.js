@@ -214,14 +214,20 @@ function navegacion() {
   }).join('');
 }
 
+function nombreUsuarioActual() {
+  return estado.usuario?.user_metadata?.nombre?.trim()
+    || estado.usuario?.email?.split('@')[0]
+    || 'Usuario';
+}
+
 function renderShell() {
-  const nombre = estado.usuario?.email?.split('@')[0] || 'Usuario';
+  const nombre = nombreUsuarioActual();
   app.innerHTML = `<div class="app-shell">
     <aside class="sidebar d-none d-lg-flex">
       <div class="brand-logo brand-logo-light"><i class="bi bi-egg-fried"></i><span>Mesa Lista</span></div>
       <p class="sidebar-label">GESTIÓN DEL RESTAURANTE</p>
       <nav class="sidebar-nav" aria-label="Navegación principal">${navegacion()}</nav>
-      <div class="sidebar-footer"><div class="avatar">${escapar(nombre.charAt(0).toUpperCase())}</div><div class="user-data"><strong>${escapar(nombre)}</strong><small>${escapar(estado.usuario.email)}</small></div><button type="button" class="btn-icon-dark" data-action="cambiar-clave-modal" aria-label="Cambiar contraseña" title="Cambiar contraseña"><i class="bi bi-key"></i></button><button type="button" class="btn-icon-dark" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
+      <div class="sidebar-footer"><button type="button" class="user-profile-btn" data-action="ver-perfil" title="Ver mi perfil"><div class="avatar">${escapar(nombre.charAt(0).toUpperCase())}</div><div class="user-data"><strong>${escapar(nombre)}</strong><small>${escapar(estado.usuario.email)}</small></div></button><button type="button" class="btn-icon-dark" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
     </aside>
     <div class="workspace">
       <header class="topbar">
@@ -229,7 +235,7 @@ function renderShell() {
           <button class="btn btn-outline-secondary d-lg-none" type="button" data-bs-toggle="collapse" data-bs-target="#menu-movil" aria-controls="menu-movil" aria-expanded="false" aria-label="Abrir menú"><i class="bi bi-list"></i></button>
           <div><p class="topbar-kicker">MESA LISTA</p><h1>${vistas.find(([id]) => id === estado.vista)?.[2]}</h1></div>
         </div>
-        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="cambiar-clave-modal" aria-label="Cambiar contraseña"><i class="bi bi-key"></i></button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
+        <div class="topbar-actions"><span class="status-pill"><i></i>En vivo · Realtime</span><button type="button" class="btn btn-primary-brand d-none d-sm-inline-flex" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva venta</button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="ver-perfil" aria-label="Mi perfil" title="Mi perfil"><i class="bi bi-person-circle"></i></button><button type="button" class="btn btn-outline-secondary d-lg-none" data-action="logout" aria-label="Cerrar sesión" title="Cerrar sesión"><i class="bi bi-box-arrow-right"></i></button></div>
       </header>
       <nav id="menu-movil" class="collapse mobile-nav d-lg-none" aria-label="Navegación móvil">${navegacion()}</nav>
       <main id="contenido" class="content-area"></main>
@@ -264,7 +270,7 @@ function vistaResumen() {
   const recientes = estado.facturas.slice(0, 5);
   const mesasInfo = resumenMesas(estado.mesas);
   const comandasActivas = estado.comandas.filter((c) => !['facturada', 'cancelada'].includes(c.estado)).length;
-  return `${encabezadoVista({ titulo: `Hola, ${escapar(estado.usuario.email.split('@')[0])}`, texto: 'Este es el pulso de su restaurante hoy.' }, '<button class="btn btn-primary-brand" data-view="pos"><i class="bi bi-cart-plus"></i>Registrar venta</button>')}
+  return `${encabezadoVista({ titulo: `Hola, ${escapar(nombreUsuarioActual())}`, texto: 'Este es el pulso de su restaurante hoy.' }, '<button class="btn btn-primary-brand" data-view="pos"><i class="bi bi-cart-plus"></i>Registrar venta</button>')}
     ${avisoSqlPendiente(estado.sqlPendiente)}
     <section class="metrics-grid" aria-label="Indicadores principales">
       <article class="metric-card metric-featured"><div class="metric-icon"><i class="bi bi-cash-stack"></i></div><span>Ventas registradas</span><strong>${formatoCOP(ventas)}</strong><small>${estado.facturas.length} facturas emitidas</small></article>
@@ -381,6 +387,43 @@ function modalFactura(factura) {
   abrirModal(`Factura #${factura.numero}`, `<div id="factura-imprimible" class="receipt"><div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>Mesa Lista</h3><p>Comprobante académico de venta</p></div><div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div><p><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}<br><strong>Método:</strong> ${escapar(etiquetaMetodoPago(factura.metodo_pago || 'efectivo'))}${factura.referencia_pago ? `<br><strong>Referencia:</strong> ${escapar(factura.referencia_pago)}` : ''}</p><table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table><div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span>${descuento > 0 ? `<span>Descuento: -${formatoCOP(descuento)}</span>` : ''}<span>IVA académico: ${formatoCOP(factura.impuesto)}</span>${propina > 0 ? `<span>Propina: +${formatoCOP(propina)}</span>` : ''}<strong>Total: ${formatoCOP(factura.total)}</strong></div><p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p></div><div class="d-flex justify-content-end gap-2 mt-4 no-print"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button><button type="button" class="btn btn-primary-brand" data-action="imprimir"><i class="bi bi-printer"></i>Imprimir</button></div>`, true);
 }
 
+function modalPerfil() {
+  const nombre = nombreUsuarioActual();
+  const creado = estado.usuario?.created_at ? fecha(estado.usuario.created_at) : 'Cuenta activa';
+  abrirModal('Mi perfil', `<div class="profile-summary">
+      <div class="profile-avatar-lg">${escapar(nombre.charAt(0).toUpperCase())}</div>
+      <div>
+        <h3 class="fs-5 fw-bold mb-1">${escapar(nombre)}</h3>
+        <p class="text-secondary mb-1">${escapar(estado.usuario.email)}</p>
+        <small class="text-secondary">Cuenta verificada · ${escapar(creado)}</small>
+      </div>
+    </div>
+    <div class="mini-stats my-3">
+      <div class="mini-stat"><span>Mesas</span><strong>${estado.mesas.length}</strong></div>
+      <div class="mini-stat"><span>Productos</span><strong>${estado.productos.length}</strong></div>
+      <div class="mini-stat"><span>Facturas</span><strong>${estado.facturas.length}</strong></div>
+    </div>
+    <form data-form="actualizar-perfil" novalidate class="mb-3">
+      <label for="perfil-nombre" class="form-label">Nombre visible / Restaurante</label>
+      <div class="input-group">
+        <input class="form-control" id="perfil-nombre" name="nombre" value="${escapar(estado.usuario?.user_metadata?.nombre || '')}" minlength="2" maxlength="60" required placeholder="Ej. Restaurante La Palma">
+        <button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar</button>
+      </div>
+    </form>
+    <div class="d-flex flex-wrap justify-content-between gap-2 pt-3 border-top">
+      <button type="button" class="btn btn-outline-brand" data-action="cambiar-clave-modal"><i class="bi bi-key"></i>Cambiar contraseña</button>
+      <button type="button" class="btn btn-light text-danger" data-action="logout"><i class="bi bi-box-arrow-right"></i>Cerrar sesión</button>
+    </div>`);
+}
+
+function modalConfirmarLogout() {
+  abrirModal('¿Cerrar sesión?', `<p class="text-secondary mb-4">Se cerrará tu sesión de <strong>${escapar(estado.usuario?.email || 'Mesa Lista')}</strong> en este navegador. Si deseas continuar trabajando, pulsa <strong>Seguir en sesión</strong>.</p>
+    <div class="d-flex flex-wrap justify-content-end gap-2">
+      <button type="button" class="btn btn-outline-brand" data-bs-dismiss="modal">Seguir en sesión</button>
+      <button type="button" class="btn btn-danger" data-action="confirmar-logout"><i class="bi bi-box-arrow-right"></i>Sí, cerrar sesión</button>
+    </div>`);
+}
+
 async function crearComandaEnSupabase(items, datos) {
   const { cabecera, detalles } = prepararComanda(items, datos);
   const { data: comanda, error: errorComanda } = await supabase.from('ml_comandas').insert(cabecera).select().single();
@@ -445,16 +488,20 @@ document.addEventListener('click', async (event) => {
       if (error) throw error;
       notificar(`Reenviamos el código a ${estado.emailRecuperacion}.`, 'info');
     }
+    if (action === 'ver-perfil') modalPerfil();
     if (action === 'cambiar-clave-modal') {
       abrirModal('Cambiar contraseña', `<form data-form="cambiar-clave-sesion" novalidate><div class="mb-3"><label for="password" class="form-label">Nueva contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div><div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar clave</button></div></form>`);
     }
     if (action === 'ver-clave') { const input = document.querySelector('#password'); input.type = input.type === 'password' ? 'text' : 'password'; boton.innerHTML = `<i class="bi bi-${input.type === 'password' ? 'eye' : 'eye-slash'}"></i>`; }
-    if (action === 'logout') {
+    if (action === 'logout') modalConfirmarLogout();
+    if (action === 'confirmar-logout') {
+      Modal.getInstance(document.querySelector('#modal-app'))?.hide();
       if (desuscribirRealtime) { desuscribirRealtime(); desuscribirRealtime = null; }
       await supabase.auth.signOut();
       Object.assign(estado, { usuario: null, carrito: [], comandaActivaId: null, mesaPosId: '' });
       resetPagoPos();
       renderAuth();
+      notificar('Sesión cerrada.', 'info');
     }
     if (action === 'nueva-categoria') modalCategoria();
     if (action === 'editar-categoria') modalCategoria(estado.categorias.find((c) => c.id === id));
@@ -672,6 +719,15 @@ document.addEventListener('submit', async (event) => {
       if (error) throw error;
       Modal.getInstance(document.querySelector('#modal-app'))?.hide();
       notificar('Contraseña actualizada correctamente.');
+    }
+    if (form.dataset.form === 'actualizar-perfil') {
+      const nombre = datos.nombre.trim();
+      const { data, error } = await supabase.auth.updateUser({ data: { nombre } });
+      if (error) throw error;
+      estado.usuario = data.user;
+      Modal.getInstance(document.querySelector('#modal-app'))?.hide();
+      renderShell();
+      notificar('Perfil actualizado.');
     }
     if (form.dataset.form === 'categoria') {
       const valores = { nombre: datos.nombre.trim(), descripcion: datos.descripcion.trim() || null };
