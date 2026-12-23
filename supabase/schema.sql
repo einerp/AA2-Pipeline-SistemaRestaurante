@@ -357,6 +357,8 @@ grant execute on function public.ml_crear_factura(text, text, jsonb, text, numer
 do $$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin alter publication supabase_realtime add table public.ml_categorias; exception when duplicate_object then null; end;
+    begin alter publication supabase_realtime add table public.ml_productos; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.ml_comandas; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.ml_detalle_comanda; exception when duplicate_object then null; end;
     begin alter publication supabase_realtime add table public.ml_mesas; exception when duplicate_object then null; end;

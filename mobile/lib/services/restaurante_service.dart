@@ -176,6 +176,18 @@ class RestauranteService {
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
+          table: 'ml_categorias',
+          callback: (_) => onCambio(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'ml_productos',
+          callback: (_) => onCambio(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
           table: 'ml_comandas',
           callback: (_) => onCambio(),
         )

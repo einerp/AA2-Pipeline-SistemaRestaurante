@@ -55,6 +55,8 @@ const estado = {
   carrito: [],
   categoriaPos: 'todas',
   busqueda: '',
+  categoriaCatalogo: 'todas',
+  busquedaCatalogo: '',
   filtroComanda: 'activas',
   filtroCocina: 'todas',
   filtroContabilidad: 'todos',
@@ -114,6 +116,12 @@ function errorLegible(error) {
   }
   if (mensaje.includes('security purposes') || mensaje.includes('rate limit')) {
     return 'Espere un momento antes de volver a solicitar otro código.';
+  }
+  if (error?.code === '23503' || mensaje.includes('foreign key') || mensaje.includes('ml_productos_categoria_id_fkey')) {
+    return 'No se puede eliminar la categoría porque tiene productos asociados. Elimine o cambie de categoría esos productos primero.';
+  }
+  if (error?.code === '23505' || mensaje.includes('duplicate key') || mensaje.includes('already exists')) {
+    return 'Ya existe un registro con ese nombre o código SKU.';
   }
   return mensaje;
 }
@@ -290,13 +298,27 @@ function estadoVacio(icono, titulo, texto, vista, boton) {
 }
 
 function vistaCategorias() {
-  return `${encabezadoVista({ titulo: 'Categorías del menú', texto: 'Agrupe los productos para encontrarlos más rápido en el POS.' }, '<button class="btn btn-primary-brand" data-action="nueva-categoria"><i class="bi bi-plus-lg"></i>Nueva categoría</button>')}
-    <section class="panel">${estado.categorias.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Categoría</th><th>Descripción</th><th>Productos</th><th class="text-end">Acciones</th></tr></thead><tbody>${estado.categorias.map((c) => `<tr><td><div class="category-name"><span><i class="bi bi-tag"></i></span><strong>${escapar(c.nombre)}</strong></div></td><td>${escapar(c.descripcion || 'Sin descripción')}</td><td><span class="count-pill">${estado.productos.filter((p) => p.categoria_id === c.id).length}</span></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-categoria" data-id="${c.id}" aria-label="Editar ${escapar(c.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-categoria" data-id="${c.id}" aria-label="Eliminar ${escapar(c.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('tags', 'Cree su primera categoría', 'Por ejemplo: entradas, platos fuertes o bebidas.', null, '')}</section>`;
+  return `${encabezadoVista(
+    { titulo: 'Categorías del menú', texto: 'Agrupe los productos para encontrarlos más rápido en el POS.' },
+    '<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="cargar-demo"><i class="bi bi-stars"></i>Cargar menú demo</button><button class="btn btn-primary-brand" data-action="nueva-categoria"><i class="bi bi-plus-lg"></i>Nueva categoría</button></div>',
+  )}
+    <section class="panel">${estado.categorias.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Categoría</th><th>Descripción</th><th>Productos</th><th class="text-end">Acciones</th></tr></thead><tbody>${estado.categorias.map((c) => `<tr><td><div class="category-name"><span><i class="bi bi-tag"></i></span><strong>${escapar(c.nombre)}</strong></div></td><td>${escapar(c.descripcion || 'Sin descripción')}</td><td><span class="count-pill">${estado.productos.filter((p) => p.categoria_id === c.id).length}</span></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-categoria" data-id="${c.id}" aria-label="Editar ${escapar(c.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-categoria" data-id="${c.id}" aria-label="Eliminar ${escapar(c.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state"><i class="bi bi-tags"></i><h4>Cree su primera categoría</h4><p>Por ejemplo: entradas, platos fuertes o bebidas, o cargue un menú completo de ejemplo.</p><div class="d-flex flex-wrap justify-content-center gap-2"><button class="btn btn-outline-brand" data-action="cargar-demo"><i class="bi bi-stars"></i>Cargar menú demo</button><button class="btn btn-primary-brand" data-action="nueva-categoria">Nueva categoría</button></div></div>`}</section>`;
 }
 
 function vistaProductos() {
-  return `${encabezadoVista({ titulo: 'Productos e inventario', texto: 'Administre precios, disponibilidad y existencias.' }, '<button class="btn btn-primary-brand" data-action="nuevo-producto"><i class="bi bi-plus-lg"></i>Nuevo producto</button>')}
-    <section class="panel">${estado.productos.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Inventario</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead><tbody>${estado.productos.map((p) => `<tr><td><strong>${escapar(p.nombre)}</strong><small class="d-block text-secondary">SKU ${escapar(p.sku)}</small></td><td>${escapar(p.categorias?.nombre || 'Sin categoría')}</td><td class="amount">${formatoCOP(p.precio)}</td><td><span class="stock-pill ${p.stock < 5 ? 'low' : ''}">${p.stock} und.</span></td><td><span class="state-pill ${p.activo ? '' : 'inactive'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-producto" data-id="${p.id}" aria-label="Editar ${escapar(p.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-producto" data-id="${p.id}" aria-label="Eliminar ${escapar(p.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('box-seam', 'El catálogo está vacío', 'Agregue un producto para comenzar a vender.', null, '')}</section>`;
+  const q = estado.busquedaCatalogo.trim().toLowerCase();
+  const filtrados = estado.productos.filter((p) => {
+    const matchCat = estado.categoriaCatalogo === 'todas' || p.categoria_id === estado.categoriaCatalogo;
+    const matchQ = !q || p.nombre.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+  return `${encabezadoVista(
+    { titulo: 'Productos e inventario', texto: 'Administre precios, disponibilidad y existencias.' },
+    '<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="cargar-demo"><i class="bi bi-stars"></i>Cargar menú demo</button><button class="btn btn-primary-brand" data-action="nuevo-producto"><i class="bi bi-plus-lg"></i>Nuevo producto</button></div>',
+  )}
+    ${estado.productos.length ? `<div class="pos-tools mb-2"><div class="search-box"><i class="bi bi-search"></i><input type="search" class="form-control" id="buscar-catalogo" value="${escapar(estado.busquedaCatalogo)}" placeholder="Buscar por nombre o SKU…" aria-label="Buscar en inventario"></div></div>
+    <div class="category-filters" aria-label="Filtrar inventario por categoría"><button class="filter-chip ${estado.categoriaCatalogo === 'todas' ? 'active' : ''}" data-action="filtrar-cat-catalogo" data-id="todas">Todos (${estado.productos.length})</button>${estado.categorias.map((c) => `<button class="filter-chip ${estado.categoriaCatalogo === c.id ? 'active' : ''}" data-action="filtrar-cat-catalogo" data-id="${c.id}">${escapar(c.nombre)} (${estado.productos.filter((p) => p.categoria_id === c.id).length})</button>`).join('')}</div>` : ''}
+    <section class="panel">${filtrados.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Producto</th><th>Categoría</th><th>Precio</th><th>Inventario</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtrados.map((p) => `<tr><td><strong>${escapar(p.nombre)}</strong><small class="d-block text-secondary">SKU ${escapar(p.sku)}</small></td><td>${escapar(p.categorias?.nombre || 'Sin categoría')}</td><td class="amount">${formatoCOP(p.precio)}</td><td><span class="stock-pill ${p.stock < 5 ? 'low' : ''}">${p.stock} und.</span></td><td><button type="button" class="btn btn-sm p-0 border-0 bg-transparent" data-action="alternar-producto" data-id="${p.id}" title="Cambiar disponibilidad"><span class="state-pill ${p.activo ? '' : 'inactive'}">${p.activo ? 'Activo' : 'Inactivo'}</span></button></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-producto" data-id="${p.id}" aria-label="Editar ${escapar(p.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-producto" data-id="${p.id}" aria-label="Eliminar ${escapar(p.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : `<div class="empty-state"><i class="bi bi-box-seam"></i><h4>${estado.productos.length ? 'Sin coincidencias' : 'El catálogo está vacío'}</h4><p>${estado.productos.length ? 'Cambie el filtro de categoría o el texto de búsqueda.' : 'Agregue platos manualmente o cargue el menú demo con categorías y productos.'}</p>${estado.productos.length ? '' : '<div class="d-flex flex-wrap justify-content-center gap-2"><button class="btn btn-outline-brand" data-action="cargar-demo"><i class="bi bi-stars"></i>Cargar menú demo</button><button class="btn btn-primary-brand" data-action="nuevo-producto">Nuevo producto</button></div>'}</div>`}</section>`;
 }
 
 function resumenTotalesHTML(resumen) {
@@ -424,6 +446,45 @@ function modalConfirmarLogout() {
     </div>`);
 }
 
+async function cargarMenuDemoEnSupabase() {
+  const usuarioId = estado.usuario?.id;
+  if (!usuarioId) throw new Error('Debe iniciar sesión.');
+  const categoriasDemo = [
+    { usuario_id: usuarioId, nombre: 'Entradas', descripcion: 'Para abrir el apetito y compartir.' },
+    { usuario_id: usuarioId, nombre: 'Platos fuertes', descripcion: 'Preparaciones principales del menú.' },
+    { usuario_id: usuarioId, nombre: 'Bebidas', descripcion: 'Bebidas frías y calientes.' },
+    { usuario_id: usuarioId, nombre: 'Postres', descripcion: 'Opciones dulces para finalizar.' },
+  ];
+  const { error: errorCat } = await supabase
+    .from('ml_categorias')
+    .upsert(categoriasDemo, { onConflict: 'usuario_id,nombre' });
+  if (errorCat) throw errorCat;
+
+  const { data: guardadas, error: errorLista } = await supabase
+    .from('ml_categorias')
+    .select('id,nombre');
+  if (errorLista) throw errorLista;
+  const catId = (nombre) => guardadas.find((c) => c.nombre === nombre)?.id;
+
+  const productosDemo = [
+    { nombre: 'Empanadas x4', sku: 'ENT-001', categoria_id: catId('Entradas'), precio: 12000, stock: 25 },
+    { nombre: 'Patacones con hogao', sku: 'ENT-002', categoria_id: catId('Entradas'), precio: 14000, stock: 18 },
+    { nombre: 'Bandeja paisa', sku: 'PF-001', categoria_id: catId('Platos fuertes'), precio: 28000, stock: 15 },
+    { nombre: 'Arroz con pollo', sku: 'PF-002', categoria_id: catId('Platos fuertes'), precio: 22000, stock: 20 },
+    { nombre: 'Churrasco a la plancha', sku: 'PF-003', categoria_id: catId('Platos fuertes'), precio: 34000, stock: 12 },
+    { nombre: 'Limonada natural', sku: 'BEB-001', categoria_id: catId('Bebidas'), precio: 8000, stock: 30 },
+    { nombre: 'Jugo en leche', sku: 'BEB-002', categoria_id: catId('Bebidas'), precio: 9500, stock: 24 },
+    { nombre: 'Café americano', sku: 'BEB-003', categoria_id: catId('Bebidas'), precio: 5000, stock: 25 },
+    { nombre: 'Tres leches', sku: 'POS-001', categoria_id: catId('Postres'), precio: 10000, stock: 12 },
+    { nombre: 'Flan de caramelo', sku: 'POS-002', categoria_id: catId('Postres'), precio: 9000, stock: 10 },
+  ].filter((p) => p.categoria_id);
+
+  const { error: errorProd } = await supabase
+    .from('ml_productos')
+    .upsert(productosDemo.map((p) => ({ ...p, usuario_id: usuarioId, activo: true })), { onConflict: 'usuario_id,sku' });
+  if (errorProd) throw errorProd;
+}
+
 async function crearComandaEnSupabase(items, datos) {
   const { cabecera, detalles } = prepararComanda(items, datos);
   const { data: comanda, error: errorComanda } = await supabase.from('ml_comandas').insert(cabecera).select().single();
@@ -502,6 +563,19 @@ document.addEventListener('click', async (event) => {
       resetPagoPos();
       renderAuth();
       notificar('Sesión cerrada.', 'info');
+    }
+    if (action === 'cargar-demo') {
+      boton.disabled = true;
+      await cargarMenuDemoEnSupabase();
+      await refrescar(estado.vista);
+      notificar('Menú demo cargado (4 categorías y 10 productos).');
+    }
+    if (action === 'filtrar-cat-catalogo') { estado.categoriaCatalogo = id; renderVista(); }
+    if (action === 'alternar-producto') {
+      const producto = estado.productos.find((p) => p.id === id);
+      if (producto) {
+        await ejecutar(() => supabase.from('ml_productos').update({ activo: !producto.activo }).eq('id', id), `Producto "${producto.nombre}" ${producto.activo ? 'desactivado' : 'activado'}.`, 'productos');
+      }
     }
     if (action === 'nueva-categoria') modalCategoria();
     if (action === 'editar-categoria') modalCategoria(estado.categorias.find((c) => c.id === id));
@@ -603,11 +677,22 @@ document.addEventListener('click', async (event) => {
     }
     if (action === 'eliminar-categoria') {
       const categoria = estado.categorias.find((c) => c.id === id);
-      if (confirm(`¿Eliminar la categoría “${categoria.nombre}”?`)) await ejecutar(() => supabase.from('ml_categorias').delete().eq('id', id), 'Categoría eliminada.', 'categorias');
+      const asociados = estado.productos.filter((p) => p.categoria_id === id).length;
+      if (asociados > 0) {
+        notificar(`No puedes eliminar "${categoria.nombre}" porque tiene ${asociados} producto(s) asociado(s). Elimina o cambia esos productos primero.`, 'warning');
+        return;
+      }
+      abrirModal('¿Eliminar categoría?', `<p class="text-secondary mb-4">Se eliminará la categoría <strong>${escapar(categoria.nombre)}</strong> de forma permanente.</p><div class="d-flex justify-content-end gap-2"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="button" class="btn btn-danger" data-action="confirmar-eliminar-categoria" data-id="${id}"><i class="bi bi-trash3"></i>Eliminar</button></div>`);
+    }
+    if (action === 'confirmar-eliminar-categoria') {
+      await ejecutar(() => supabase.from('ml_categorias').delete().eq('id', id), 'Categoría eliminada.', 'categorias');
     }
     if (action === 'eliminar-producto') {
       const producto = estado.productos.find((p) => p.id === id);
-      if (confirm(`¿Eliminar el producto “${producto.nombre}”?`)) await ejecutar(() => supabase.from('ml_productos').delete().eq('id', id), 'Producto eliminado.', 'productos');
+      abrirModal('¿Eliminar producto?', `<p class="text-secondary mb-4">Se eliminará <strong>${escapar(producto.nombre)}</strong> (SKU ${escapar(producto.sku)}) del catálogo. Si solo quieres ocultarlo temporalmente, puedes desactivarlo.</p><div class="d-flex justify-content-end gap-2"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="button" class="btn btn-danger" data-action="confirmar-eliminar-producto" data-id="${id}"><i class="bi bi-trash3"></i>Sí, eliminar</button></div>`);
+    }
+    if (action === 'confirmar-eliminar-producto') {
+      await ejecutar(() => supabase.from('ml_productos').delete().eq('id', id), 'Producto eliminado.', 'productos');
     }
     if (action === 'eliminar-mesa') {
       const mesa = estado.mesas.find((m) => m.id === id);
@@ -626,6 +711,14 @@ document.addEventListener('input', (event) => {
     const posicion = event.target.selectionStart;
     renderVista();
     const input = document.querySelector('#buscar-producto');
+    input.focus();
+    input.setSelectionRange(posicion, posicion);
+  }
+  if (event.target.id === 'buscar-catalogo') {
+    estado.busquedaCatalogo = event.target.value;
+    const posicion = event.target.selectionStart;
+    renderVista();
+    const input = document.querySelector('#buscar-catalogo');
     input.focus();
     input.setSelectionRange(posicion, posicion);
   }
@@ -802,7 +895,7 @@ function activarRealtime() {
       try {
         const datos = await cargarDatos();
         Object.assign(estado, datos);
-        if (['resumen', 'mesas', 'comandas', 'cocina'].includes(estado.vista)) {
+        if (['resumen', 'mesas', 'comandas', 'cocina', 'categorias', 'productos'].includes(estado.vista)) {
           renderShell();
         }
       } catch {

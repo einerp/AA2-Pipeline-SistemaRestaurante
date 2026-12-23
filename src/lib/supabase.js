@@ -53,6 +53,8 @@ export function suscribirTiempoReal(onCambio) {
   if (!supabase || typeof onCambio !== 'function') return () => {};
   const canal = supabase
     .channel('mesa-lista-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ml_categorias' }, onCambio)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ml_productos' }, onCambio)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ml_comandas' }, onCambio)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ml_detalle_comanda' }, onCambio)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ml_mesas' }, onCambio)
