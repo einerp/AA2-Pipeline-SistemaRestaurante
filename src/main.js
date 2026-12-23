@@ -63,6 +63,7 @@ const estado = {
   clientePos: { nombre: 'Consumidor final', documento: '222222222222' },
   pagoPos: { metodo_pago: 'efectivo', descuento: 0, propina: 0, monto_recibido: '', referencia_pago: '' },
   modoAuth: 'login',
+  emailRecuperacion: '',
 };
 
 let desuscribirRealtime = null;
@@ -102,6 +103,12 @@ function errorLegible(error) {
   if (mensaje.includes('row-level security')) return 'Supabase bloqueó la operación. Verifique las políticas RLS.';
   if (mensaje.includes('Invalid login')) return 'El correo o la contraseña no son correctos.';
   if (mensaje.includes('already registered')) return 'Este correo ya está registrado. Inicie sesión.';
+  if (mensaje.includes('expired') || mensaje.includes('Token') || mensaje.includes('otp')) {
+    return 'El código es incorrecto o ya expiró. Solicite uno nuevo.';
+  }
+  if (mensaje.includes('security purposes') || mensaje.includes('rate limit')) {
+    return 'Espere un momento antes de volver a solicitar otro código.';
+  }
   return mensaje;
 }
 
@@ -117,8 +124,52 @@ function renderConfiguracion() {
   </main>`;
 }
 
+function contenidoAuthForm() {
+  const modo = estado.modoAuth;
+  if (modo === 'recuperar') {
+    return `<p class="section-label">Recuperación de acceso</p>
+      <h2>¿Olvidaste tu clave?</h2>
+      <p class="text-secondary mb-4">Ingresa tu correo y te enviaremos un código de verificación para crear una nueva contraseña.</p>
+      <form data-form="recuperar" novalidate>
+        <div class="mb-3"><label for="email" class="form-label">Correo electrónico</label><div class="input-with-icon"><i class="bi bi-envelope"></i><input class="form-control" id="email" name="email" type="email" autocomplete="email" value="${escapar(estado.emailRecuperacion)}" required placeholder="nombre@correo.com"></div></div>
+        <button class="btn btn-primary-brand w-100" type="submit">Enviar código al correo<i class="bi bi-arrow-right ms-2"></i></button>
+      </form>
+      <p class="auth-switch"><button type="button" data-action="volver-login">Volver a iniciar sesión</button></p>`;
+  }
+  if (modo === 'codigo') {
+    return `<p class="section-label">Paso 2 de 2</p>
+      <h2>Ingresa tu código</h2>
+      <p class="text-secondary mb-4">Enviamos un código de 6 dígitos a <strong>${escapar(estado.emailRecuperacion)}</strong>. Escríbelo junto con tu nueva contraseña.</p>
+      <form data-form="verificar-codigo" novalidate>
+        <div class="mb-3"><label for="codigo-otp" class="form-label">Código de verificación</label><div class="input-with-icon"><i class="bi bi-shield-check"></i><input class="form-control" id="codigo-otp" name="token" type="text" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="8" required placeholder="123456"></div></div>
+        <div class="mb-3"><label for="password" class="form-label">Nueva contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div>
+        <button class="btn btn-primary-brand w-100" type="submit">Cambiar contraseña e ingresar<i class="bi bi-check2 ms-2"></i></button>
+      </form>
+      <p class="auth-switch"><button type="button" data-action="reenviar-codigo">Reenviar código</button> · <button type="button" data-action="volver-login">Volver</button></p>`;
+  }
+  if (modo === 'nueva_clave') {
+    return `<p class="section-label">Enlace verificado</p>
+      <h2>Nueva contraseña</h2>
+      <p class="text-secondary mb-4">Define tu nueva contraseña para ingresar a Mesa Lista.</p>
+      <form data-form="nueva-clave" novalidate>
+        <div class="mb-3"><label for="password" class="form-label">Nueva contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div>
+        <button class="btn btn-primary-brand w-100" type="submit">Guardar contraseña<i class="bi bi-check2 ms-2"></i></button>
+      </form>`;
+  }
+  const registro = modo === 'registro';
+  return `<p class="section-label">${registro ? 'Cree su espacio de trabajo' : 'Bienvenido de nuevo'}</p>
+    <h2>${registro ? 'Registrar usuario' : 'Iniciar sesión'}</h2>
+    <p class="text-secondary mb-4">${registro ? 'Use un correo válido y una contraseña segura.' : 'Ingrese sus credenciales para administrar el restaurante.'}</p>
+    <form data-form="auth" novalidate>
+      <div class="mb-3"><label for="email" class="form-label">Correo electrónico</label><div class="input-with-icon"><i class="bi bi-envelope"></i><input class="form-control" id="email" name="email" type="email" autocomplete="email" required placeholder="nombre@correo.com"></div></div>
+      <div class="mb-2"><label for="password" class="form-label">Contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="${registro ? 'new-password' : 'current-password'}" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div>
+      ${registro ? '' : '<div class="text-end mb-2"><button type="button" class="auth-forgot-btn" data-action="ir-recuperar">¿Olvidaste tu contraseña?</button></div>'}
+      <button class="btn btn-primary-brand w-100" type="submit">${registro ? 'Crear cuenta' : 'Ingresar'}<i class="bi bi-arrow-right ms-2"></i></button>
+    </form>
+    <p class="auth-switch">${registro ? '¿Ya tiene una cuenta?' : '¿Aún no tiene cuenta?'} <button type="button" data-action="cambiar-auth">${registro ? 'Iniciar sesión' : 'Crear cuenta'}</button></p>`;
+}
+
 function renderAuth() {
-  const registro = estado.modoAuth === 'registro';
   app.innerHTML = `<main class="auth-layout">
     <section class="auth-brand d-none d-lg-flex">
       <div class="auth-brand-content">
@@ -134,15 +185,7 @@ function renderAuth() {
     <section class="auth-form-wrap">
       <div class="auth-form-card">
         <div class="brand-logo d-lg-none mb-4"><i class="bi bi-egg-fried"></i><span>Mesa Lista</span></div>
-        <p class="section-label">${registro ? 'Cree su espacio de trabajo' : 'Bienvenido de nuevo'}</p>
-        <h2>${registro ? 'Registrar usuario' : 'Iniciar sesión'}</h2>
-        <p class="text-secondary mb-4">${registro ? 'Use un correo válido y una contraseña segura.' : 'Ingrese sus credenciales para administrar el restaurante.'}</p>
-        <form data-form="auth" novalidate>
-          <div class="mb-3"><label for="email" class="form-label">Correo electrónico</label><div class="input-with-icon"><i class="bi bi-envelope"></i><input class="form-control" id="email" name="email" type="email" autocomplete="email" required placeholder="nombre@correo.com"></div></div>
-          <div class="mb-3"><label for="password" class="form-label">Contraseña</label><div class="input-with-icon"><i class="bi bi-lock"></i><input class="form-control" id="password" name="password" type="password" autocomplete="${registro ? 'new-password' : 'current-password'}" minlength="8" required placeholder="Mínimo 8 caracteres"><button class="password-toggle" type="button" data-action="ver-clave" aria-label="Mostrar contraseña"><i class="bi bi-eye"></i></button></div></div>
-          <button class="btn btn-primary-brand w-100" type="submit">${registro ? 'Crear cuenta' : 'Ingresar'}<i class="bi bi-arrow-right ms-2"></i></button>
-        </form>
-        <p class="auth-switch">${registro ? '¿Ya tiene una cuenta?' : '¿Aún no tiene cuenta?'} <button type="button" data-action="cambiar-auth">${registro ? 'Iniciar sesión' : 'Crear cuenta'}</button></p>
+        ${contenidoAuthForm()}
         <div class="auth-security"><i class="bi bi-shield-check"></i><span>Autenticación administrada por Supabase Auth</span></div>
       </div>
     </section>
@@ -384,6 +427,18 @@ document.addEventListener('click', async (event) => {
   const { action, id } = boton.dataset;
   try {
     if (action === 'cambiar-auth') { estado.modoAuth = estado.modoAuth === 'login' ? 'registro' : 'login'; renderAuth(); }
+    if (action === 'ir-recuperar') {
+      estado.emailRecuperacion = document.querySelector('#email')?.value?.trim() || estado.emailRecuperacion || '';
+      estado.modoAuth = 'recuperar';
+      renderAuth();
+    }
+    if (action === 'volver-login') { estado.modoAuth = 'login'; renderAuth(); }
+    if (action === 'reenviar-codigo') {
+      if (!estado.emailRecuperacion) { estado.modoAuth = 'recuperar'; renderAuth(); return; }
+      const { error } = await supabase.auth.resetPasswordForEmail(estado.emailRecuperacion, { redirectTo: window.location.origin });
+      if (error) throw error;
+      notificar(`Reenviamos el código a ${estado.emailRecuperacion}.`, 'info');
+    }
     if (action === 'ver-clave') { const input = document.querySelector('#password'); input.type = input.type === 'password' ? 'text' : 'password'; boton.innerHTML = `<i class="bi bi-${input.type === 'password' ? 'eye' : 'eye-slash'}"></i>`; }
     if (action === 'logout') {
       if (desuscribirRealtime) { desuscribirRealtime(); desuscribirRealtime = null; }
@@ -567,6 +622,42 @@ document.addEventListener('submit', async (event) => {
       activarRealtime();
       notificar(estado.modoAuth === 'registro' ? 'Cuenta creada correctamente.' : 'Sesión iniciada correctamente.');
     }
+    if (form.dataset.form === 'recuperar') {
+      const email = datos.email.trim();
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+      if (error) throw error;
+      estado.emailRecuperacion = email;
+      estado.modoAuth = 'codigo';
+      renderAuth();
+      notificar('Código enviado. Revisa tu correo e ingrésalo junto con la nueva contraseña.', 'info');
+    }
+    if (form.dataset.form === 'verificar-codigo') {
+      const token = datos.token.trim();
+      const { data: otpData, error: otpError } = await supabase.auth.verifyOtp({
+        email: estado.emailRecuperacion,
+        token,
+        type: 'recovery',
+      });
+      if (otpError) throw otpError;
+      const { data: userData, error: passError } = await supabase.auth.updateUser({ password: datos.password });
+      if (passError) throw passError;
+      estado.usuario = userData.user || otpData.user;
+      estado.modoAuth = 'login';
+      renderCarga();
+      await refrescar('resumen');
+      activarRealtime();
+      notificar('Contraseña actualizada correctamente.');
+    }
+    if (form.dataset.form === 'nueva-clave') {
+      const { data, error } = await supabase.auth.updateUser({ password: datos.password });
+      if (error) throw error;
+      estado.usuario = data.user;
+      estado.modoAuth = 'login';
+      renderCarga();
+      await refrescar('resumen');
+      activarRealtime();
+      notificar('Contraseña actualizada correctamente.');
+    }
     if (form.dataset.form === 'categoria') {
       const valores = { nombre: datos.nombre.trim(), descripcion: datos.descripcion.trim() || null };
       await ejecutar(() => form.dataset.id ? supabase.from('ml_categorias').update(valores).eq('id', form.dataset.id) : supabase.from('ml_categorias').insert(valores), 'Categoría guardada.', 'categorias');
@@ -653,9 +744,16 @@ function activarRealtime() {
 async function iniciar() {
   if (!supabaseConfigurado) { renderConfiguracion(); return; }
   renderCarga();
+  supabase.auth.onAuthStateChange((evento) => {
+    if (evento === 'PASSWORD_RECOVERY') {
+      estado.modoAuth = 'nueva_clave';
+      renderAuth();
+    }
+  });
   try {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
+    if (estado.modoAuth === 'nueva_clave') { renderAuth(); return; }
     estado.usuario = data.session?.user || null;
     if (!estado.usuario) { renderAuth(); return; }
     await refrescar();

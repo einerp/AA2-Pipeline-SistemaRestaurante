@@ -21,5 +21,14 @@ void main() {
 
     expect(find.text('Crear cuenta'), findsOneWidget);
     expect(find.text('Registrar cuenta'), findsOneWidget);
+
+    await tester.tap(find.text('¿Ya tiene cuenta? Inicie sesión'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('¿Olvidaste tu contraseña?'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recuperar cuenta'), findsOneWidget);
+    expect(find.text('Enviar código al correo'), findsOneWidget);
   });
 }
