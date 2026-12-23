@@ -190,7 +190,7 @@ function resetPagoPos() {
 }
 
 const vistas = [
-  ['resumen', 'grid-1x2-gap', 'Resumen'],
+  ['resumen', 'grid-1x2', 'Resumen'],
   ['mesas', 'grid-3x3-gap', 'Mesas'],
   ['comandas', 'fire', 'Comandas'],
   ['cocina', 'display', 'Cocina (KDS)'],
