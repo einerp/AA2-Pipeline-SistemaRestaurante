@@ -202,6 +202,7 @@ const vistas = [
   ['facturas', 'receipt', 'Facturas'],
   ['contabilidad', 'journal-check', 'Contabilidad'],
   ['reportes', 'bar-chart-line', 'Reportes'],
+  ['configuracion', 'gear', 'Configuración'],
 ];
 
 function notificar(mensaje, tipo = 'success') {
@@ -231,6 +232,9 @@ function errorLegible(error) {
   }
   if (error?.code === '23505' || mensaje.includes('duplicate key') || mensaje.includes('already exists')) {
     return 'Ya existe un registro con ese nombre o código SKU.';
+  }
+  if (error?.code === 'PGRST202' || mensaje.includes('p_tasa_impuesto')) {
+    return 'Ejecute la actualización SQL en Supabase (ml_crear_factura) para aplicar impuestos personalizados.';
   }
   return mensaje;
 }
@@ -379,6 +383,7 @@ function renderVista() {
   if (estado.vista === 'facturas') contenedor.innerHTML = vistaFacturas();
   if (estado.vista === 'contabilidad') contenedor.innerHTML = vistaContabilidad(estado);
   if (estado.vista === 'reportes') contenedor.innerHTML = vistaReportes(estado);
+  if (estado.vista === 'configuracion') contenedor.innerHTML = vistaConfiguracion();
 }
 
 function vistaResumen() {
@@ -431,9 +436,11 @@ function vistaProductos() {
 }
 
 function resumenTotalesHTML(resumen) {
+  const cfg = configuracionActual();
+  const etiquetaImp = `${cfg.impuestoNombre} (${cfg.impuestoPorcentaje}%)`;
   return `<div><span>Subtotal</span><strong>${formatoCOP(resumen.subtotal)}</strong></div>
     ${resumen.descuento > 0 ? `<div><span>Descuento</span><strong class="text-danger">-${formatoCOP(resumen.descuento)}</strong></div>` : ''}
-    <div><span>IVA académico (8 %)</span><strong>${formatoCOP(resumen.impuesto)}</strong></div>
+    ${cfg.impuestoHabilitado ? `<div><span>${escapar(etiquetaImp)}</span><strong>${formatoCOP(resumen.impuesto)}</strong></div>` : '<div><span>Impuesto (Deshabilitado)</span><strong>$ 0</strong></div>'}
     ${resumen.propina > 0 ? `<div><span>Propina</span><strong class="text-success">+${formatoCOP(resumen.propina)}</strong></div>` : ''}
     <div class="total-row"><span>Total</span><strong>${formatoCOP(resumen.total)}</strong></div>`;
 }
@@ -448,7 +455,7 @@ function resumenCambioHTML(resumen) {
 }
 
 function actualizarResumenPosDOM() {
-  const resumen = calcularResumenCobro(estado.carrito, estado.pagoPos);
+  const resumen = calcularResumenCobro(estado.carrito, estado.pagoPos, tasaImpuestoActual());
   const totalesEl = document.querySelector('#pos-totales-live');
   const cambioEl = document.querySelector('#pos-cambio-live');
   const btnEl = document.querySelector('#btn-facturar-pos');
@@ -459,7 +466,7 @@ function actualizarResumenPosDOM() {
 
 function vistaPOS() {
   const productos = estado.productos.filter((p) => p.activo && (estado.categoriaPos === 'todas' || p.categoria_id === estado.categoriaPos) && p.nombre.toLowerCase().includes(estado.busqueda.toLowerCase()));
-  const totales = calcularResumenCobro(estado.carrito, estado.pagoPos);
+  const totales = calcularResumenCobro(estado.carrito, estado.pagoPos, tasaImpuestoActual());
   const esEfectivo = estado.pagoPos.metodo_pago === 'efectivo';
   return `${encabezadoVista({ titulo: 'Nueva venta', texto: 'Seleccione productos, asigne mesa o cliente, método de pago y emita la factura.' })}
     ${estado.comandaActivaId ? `<div class="alert alert-info d-flex align-items-center justify-content-between gap-2 mb-3"><span><i class="bi bi-fire me-2"></i>Cobrando comanda cargada en el carrito.</span><button type="button" class="btn btn-sm btn-outline-secondary" data-action="limpiar-pos">Desvincular</button></div>` : ''}
@@ -491,19 +498,96 @@ function vistaPOS() {
 }
 
 function vistaFacturas() {
+  const cfg = configuracionActual();
   return `${encabezadoVista({ titulo: 'Historial de facturas', texto: 'Consulte el detalle y vuelva a imprimir los comprobantes.' }, '<button class="btn btn-primary-brand" data-view="pos"><i class="bi bi-plus-lg"></i>Nueva factura</button>')}
-    <section class="panel">${estado.facturas.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Número</th><th>Cliente</th><th>Método</th><th>Fecha</th><th>Artículos</th><th>Total</th><th class="text-end">Detalle</th></tr></thead><tbody>${estado.facturas.map((f) => `<tr><td><strong class="invoice-number">#${f.numero}</strong></td><td>${escapar(f.cliente_nombre)}<small class="d-block text-secondary">${escapar(f.cliente_documento)}</small></td><td><span class="count-pill">${escapar(etiquetaMetodoPago(f.metodo_pago || 'efectivo'))}</span></td><td>${fecha(f.creado_en)}</td><td>${f.detalle_factura.reduce((n, i) => n + i.cantidad, 0)}</td><td class="amount">${formatoCOP(f.total)}</td><td class="text-end"><button class="btn btn-sm btn-outline-brand" data-action="ver-factura" data-id="${f.id}"><i class="bi bi-eye"></i>Ver factura</button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('receipt', 'Todavía no hay facturas', 'Las ventas finalizadas aparecerán aquí.', 'pos', 'Crear primera factura')}</section>`;
+    <section class="panel">${estado.facturas.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Número</th><th>Cliente</th><th>Método</th><th>Fecha</th><th>Artículos</th><th>Total</th><th class="text-end">Detalle</th></tr></thead><tbody>${estado.facturas.map((f) => `<tr><td><strong class="invoice-number">${escapar(cfg.facturaPrefijo)}${f.numero}</strong></td><td>${escapar(f.cliente_nombre)}<small class="d-block text-secondary">${escapar(f.cliente_documento)}</small></td><td><span class="count-pill">${escapar(etiquetaMetodoPago(f.metodo_pago || 'efectivo'))}</span></td><td>${fecha(f.creado_en)}</td><td>${f.detalle_factura.reduce((n, i) => n + i.cantidad, 0)}</td><td class="amount">${formatoCOP(f.total)}</td><td class="text-end"><button class="btn btn-sm btn-outline-brand" data-action="ver-factura" data-id="${f.id}"><i class="bi bi-eye"></i>Ver factura</button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('receipt', 'Todavía no hay facturas', 'Las ventas finalizadas aparecerán aquí.', 'pos', 'Crear primera factura')}</section>`;
+}
+
+function configuracionActual() {
+  const meta = estado.usuario?.user_metadata || {};
+  const porcentajeRaw = Number(meta.impuesto_porcentaje);
+  const porcentaje = Number.isFinite(porcentajeRaw) && porcentajeRaw >= 0 && porcentajeRaw <= 50 ? porcentajeRaw : 8;
+  return {
+    nombre: meta.nombre?.trim() || '',
+    nit: meta.nit?.trim() || '',
+    direccion: meta.direccion?.trim() || '',
+    telefono: meta.telefono?.trim() || '',
+    resolucion: meta.resolucion?.trim() || '',
+    vigencia: meta.vigencia?.trim() || '',
+    facturaTitulo: meta.factura_titulo?.trim() || 'FACTURA DE VENTA',
+    facturaPrefijo: meta.factura_prefijo !== undefined ? String(meta.factura_prefijo).trim() : 'FV',
+    facturaMensaje: meta.factura_mensaje?.trim() || 'GRACIAS POR SU PREFERENCIA',
+    impuestoHabilitado: meta.impuesto_habilitado !== false,
+    impuestoNombre: meta.impuesto_nombre?.trim() || 'IMP CONSUMO',
+    impuestoPorcentaje: porcentaje,
+  };
+}
+
+function tasaImpuestoActual() {
+  const cfg = configuracionActual();
+  if (!cfg.impuestoHabilitado) return 0;
+  return Math.round((cfg.impuestoPorcentaje / 100) * 10000) / 10000;
+}
+
+function vistaConfiguracion() {
+  const cfg = configuracionActual();
+  return `${encabezadoVista({ titulo: 'Configuración de facturación', texto: 'Habilite o deshabilite impuestos y personalice los datos que salen en sus tirillas POS.' })}
+    <form data-form="configuracion" novalidate>
+      <div class="dashboard-grid">
+        <section class="panel p-4">
+          <div class="panel-heading px-0 pt-0 mb-3"><div><h3>Impuestos en el POS</h3><p>Decida si desea cobrar impuesto en las ventas y su porcentaje</p></div></div>
+          <div class="form-check form-switch mb-3">
+            <input class="form-check-input" id="cfg-impuesto-habilitado" name="impuesto_habilitado" type="checkbox" ${cfg.impuestoHabilitado ? 'checked' : ''}>
+            <label class="form-check-label fw-bold" for="cfg-impuesto-habilitado">Habilitar cobro de impuesto al facturar</label>
+          </div>
+          <div class="row g-3 mb-3">
+            <div class="col-md-7">
+              <label for="cfg-impuesto-nombre" class="form-label">Nombre del impuesto en factura</label>
+              <input class="form-control" id="cfg-impuesto-nombre" name="impuesto_nombre" value="${escapar(cfg.impuestoNombre)}" maxlength="30" placeholder="IMP CONSUMO o IVA">
+            </div>
+            <div class="col-md-5">
+              <label for="cfg-impuesto-porcentaje" class="form-label">Porcentaje (%)</label>
+              <input class="form-control" id="cfg-impuesto-porcentaje" name="impuesto_porcentaje" type="number" min="0" max="50" step="0.5" value="${cfg.impuestoPorcentaje}">
+            </div>
+          </div>
+          <div class="alert alert-light border mb-0 small text-secondary">
+            <i class="bi bi-info-circle me-1"></i>Si desactiva el interruptor, el POS cobrará <strong>$ 0</strong> de impuesto y ocultará la línea de impuesto en la factura.
+          </div>
+        </section>
+
+        <section class="panel p-4">
+          <div class="panel-heading px-0 pt-0 mb-3"><div><h3>Datos fiscales y tirilla</h3><p>Encabezado que aparecerá impreso en sus facturas</p></div></div>
+          <div class="row g-3">
+            <div class="col-md-8"><label for="cfg-nombre" class="form-label">Nombre / Razón social</label><input class="form-control" id="cfg-nombre" name="nombre" value="${escapar(cfg.nombre)}" maxlength="80" placeholder="Ej. INVERSIONES EL RANCHO S.A.S."></div>
+            <div class="col-md-4"><label for="cfg-nit" class="form-label">NIT / Documento</label><input class="form-control" id="cfg-nit" name="nit" value="${escapar(cfg.nit)}" maxlength="30" placeholder="901846396"></div>
+            <div class="col-md-7"><label for="cfg-direccion" class="form-label">Dirección</label><input class="form-control" id="cfg-direccion" name="direccion" value="${escapar(cfg.direccion)}" maxlength="120" placeholder="CR 46 #93 180"></div>
+            <div class="col-md-5"><label for="cfg-telefono" class="form-label">Teléfono</label><input class="form-control" id="cfg-telefono" name="telefono" value="${escapar(cfg.telefono)}" maxlength="30" placeholder="3233232493"></div>
+            <div class="col-md-8"><label for="cfg-titulo" class="form-label">Título del documento</label><input class="form-control" id="cfg-titulo" name="factura_titulo" value="${escapar(cfg.facturaTitulo)}" maxlength="60" placeholder="FACTURA DE VENTA"></div>
+            <div class="col-md-4"><label for="cfg-prefijo" class="form-label">Prefijo</label><input class="form-control" id="cfg-prefijo" name="factura_prefijo" value="${escapar(cfg.facturaPrefijo)}" maxlength="10" placeholder="FV"></div>
+            <div class="col-md-8"><label for="cfg-resolucion" class="form-label">Resolución DIAN (opcional)</label><input class="form-control" id="cfg-resolucion" name="resolucion" value="${escapar(cfg.resolucion)}" maxlength="100" placeholder="18764078758749 DEL 1 al 10.000"></div>
+            <div class="col-md-4"><label for="cfg-vigencia" class="form-label">Vigencia (opcional)</label><input class="form-control" id="cfg-vigencia" name="vigencia" value="${escapar(cfg.vigencia)}" maxlength="30" placeholder="01/11/2023"></div>
+            <div class="col-12"><label for="cfg-mensaje" class="form-label">Mensaje pie de factura</label><input class="form-control" id="cfg-mensaje" name="factura_mensaje" value="${escapar(cfg.facturaMensaje)}" maxlength="120" placeholder="GRACIAS POR SU PREFERENCIA"></div>
+          </div>
+          <div class="d-flex justify-content-end mt-4">
+            <button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2-circle"></i>Guardar configuración</button>
+          </div>
+        </section>
+      </div>
+    </form>`;
+}
+
+function cerrarModalActual() {
+  const previo = document.querySelector('#modal-app');
+  if (previo) Modal.getInstance(previo)?.dispose();
+  modalRoot.innerHTML = '';
+  document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove());
+  document.body.classList.remove('modal-open');
+  document.body.style.removeProperty('overflow');
+  document.body.style.removeProperty('padding-right');
 }
 
 function abrirModal(titulo, contenido, grande = false) {
-  const previo = document.querySelector('#modal-app');
-  if (previo) {
-    Modal.getInstance(previo)?.dispose();
-    document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove());
-    document.body.classList.remove('modal-open');
-    document.body.style.removeProperty('overflow');
-    document.body.style.removeProperty('padding-right');
-  }
+  cerrarModalActual();
   modalRoot.innerHTML = `<div class="modal fade" id="modal-app" tabindex="-1" aria-labelledby="modal-title" aria-hidden="true"><div class="modal-dialog modal-dialog-centered ${grande ? 'modal-lg' : ''}"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-4" id="modal-title">${titulo}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button></div><div class="modal-body">${contenido}</div></div></div></div>`;
   const elemento = document.querySelector('#modal-app');
   const modal = new Modal(elemento);
@@ -521,49 +605,82 @@ function modalProducto(producto = {}) {
 }
 
 function datosEmpresaActual() {
-  const meta = estado.usuario?.user_metadata || {};
+  const cfg = configuracionActual();
   return {
-    nombre: meta.nombre?.trim() || '',
-    direccion: meta.direccion?.trim() || '',
-    telefono: meta.telefono?.trim() || '',
+    nombre: cfg.nombre,
+    direccion: cfg.direccion,
+    telefono: cfg.telefono,
   };
 }
 
 function modalFactura(factura) {
   const descuento = Number(factura.descuento || 0);
+  const impuesto = Number(factura.impuesto || 0);
   const propina = Number(factura.propina || 0);
   const clienteGuardado = estado.clientes.find((c) => c.documento === factura.cliente_documento);
   const metodoEtiqueta = etiquetaMetodoPago(factura.metodo_pago || 'efectivo');
-  const empresa = datosEmpresaActual();
-  const nombreEmpresa = empresa.nombre || 'Mesa Lista';
-  const subtituloEmpresa = [
-    empresa.direccion,
-    empresa.telefono ? `Tel. ${empresa.telefono}` : '',
-  ].filter(Boolean).join(' · ') || 'Comprobante de venta POS';
+  const cfg = configuracionActual();
+  const nombreEmpresa = cfg.nombre || 'Mesa Lista';
+  const tasaAplicada = Number(factura.subtotal) > 0 && impuesto > 0
+    ? Math.round((impuesto / Math.max(Number(factura.subtotal) - descuento, 1)) * 1000) / 10
+    : cfg.impuestoPorcentaje;
+  const etiquetaImpuesto = `${cfg.impuestoNombre} ${tasaAplicada}%`;
 
   const whatsappHref = urlWhatsAppFactura(factura, {
     negocio: nombreEmpresa,
-    direccion: empresa.direccion,
-    telefonoEmpresa: empresa.telefono,
+    nit: cfg.nit,
+    direccion: cfg.direccion,
+    telefonoEmpresa: cfg.telefono,
+    prefijo: cfg.facturaPrefijo,
+    impuestoEtiqueta: etiquetaImpuesto,
+    mensajePie: cfg.facturaMensaje,
     metodoEtiqueta,
     telefono: clienteGuardado?.telefono || '',
   });
 
-  abrirModal(`Factura #${factura.numero}`, `<div class="d-flex flex-wrap justify-content-center gap-2 mb-3 no-print" role="group" aria-label="Formato de impresión">
+  const direccionCliente = clienteGuardado?.notas?.trim() || '';
+  const telefonoCliente = clienteGuardado?.telefono?.trim() || '';
+
+  abrirModal(`Factura ${cfg.facturaPrefijo}${factura.numero}`, `<div class="d-flex flex-wrap justify-content-center gap-2 mb-3 no-print" role="group" aria-label="Formato de impresión">
       <button type="button" class="filter-chip active" data-action="formato-factura" data-id="estandar">Estándar</button>
       <button type="button" class="filter-chip" data-action="formato-factura" data-id="80mm">Tirilla 80 mm</button>
       <button type="button" class="filter-chip" data-action="formato-factura" data-id="58mm">Tirilla 58 mm</button>
     </div>
     <div id="factura-imprimible" class="receipt">
-      <div class="receipt-brand"><i class="bi bi-egg-fried"></i><h3>${escapar(nombreEmpresa)}</h3><p>${escapar(subtituloEmpresa)}</p></div>
-      <div class="receipt-meta"><span>Factura <strong>#${factura.numero}</strong></span><span>${fecha(factura.creado_en)}</span></div>
-      <p class="receipt-client"><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}<br><strong>Documento:</strong> ${escapar(factura.cliente_documento)}<br><strong>Método:</strong> ${escapar(metodoEtiqueta)}${factura.referencia_pago ? `<br><strong>Referencia:</strong> ${escapar(factura.referencia_pago)}` : ''}</p>
-      <table class="table"><thead><tr><th>Producto</th><th>Cant.</th><th class="text-end">Valor</th></tr></thead><tbody>${factura.detalle_factura.map((i) => `<tr><td>${escapar(i.producto_nombre)}</td><td>${i.cantidad}</td><td class="text-end">${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody></table>
-      <div class="receipt-total"><span>Subtotal: ${formatoCOP(factura.subtotal)}</span>${descuento > 0 ? `<span>Descuento: -${formatoCOP(descuento)}</span>` : ''}<span>IVA académico (8 %): ${formatoCOP(factura.impuesto)}</span>${propina > 0 ? `<span>Propina: +${formatoCOP(propina)}</span>` : ''}<strong>Total: ${formatoCOP(factura.total)}</strong></div>
-      <p class="text-center text-secondary mt-4 mb-0">Gracias por su compra</p>
+      <div class="receipt-brand">
+        <h3>${escapar(nombreEmpresa)}</h3>
+        ${cfg.nit ? `<p>NIT: ${escapar(cfg.nit)}</p>` : ''}
+        ${cfg.direccion ? `<p>${escapar(cfg.direccion)}</p>` : ''}
+        ${cfg.telefono ? `<p>TEL: ${escapar(cfg.telefono)}</p>` : ''}
+        ${cfg.resolucion ? `<p>Resolución: ${escapar(cfg.resolucion)}</p>` : ''}
+        ${cfg.vigencia ? `<p>VIGENCIA ${escapar(cfg.vigencia)}</p>` : ''}
+        <div class="receipt-doc-title">${escapar(cfg.facturaTitulo)}</div>
+        <div class="receipt-doc-num">${escapar(cfg.facturaPrefijo)}${factura.numero}</div>
+        <p>FECHA DE EMISIÓN: ${fecha(factura.creado_en)}</p>
+      </div>
+      <div class="receipt-client">
+        <div><strong>Cliente:</strong> ${escapar(factura.cliente_nombre)}</div>
+        ${direccionCliente ? `<div><strong>Dirección:</strong> ${escapar(direccionCliente)}</div>` : ''}
+        ${telefonoCliente ? `<div><strong>Teléfono:</strong> ${escapar(telefonoCliente)}</div>` : ''}
+        <div><strong>Cédula/NIT:</strong> ${escapar(factura.cliente_documento)}</div>
+      </div>
+      <p class="receipt-section-label">Detalle de Productos</p>
+      <table class="receipt-table">
+        <thead><tr><th>Cant.</th><th>Producto</th><th>PU</th><th>Total</th></tr></thead>
+        <tbody>${factura.detalle_factura.map((i) => `<tr><td>${i.cantidad}</td><td>${escapar(i.producto_nombre)}</td><td>${formatoCOP(i.precio_unitario)}</td><td>${formatoCOP(i.subtotal)}</td></tr>`).join('')}</tbody>
+      </table>
+      <div class="receipt-totals">
+        <div class="receipt-totals-row"><span>SUBTOTAL</span><strong>${formatoCOP(factura.subtotal)}</strong></div>
+        ${descuento > 0 ? `<div class="receipt-totals-row"><span>DESCUENTO</span><strong>-${formatoCOP(descuento)}</strong></div>` : ''}
+        ${impuesto > 0 ? `<div class="receipt-totals-row"><span>${escapar(etiquetaImpuesto)}</span><strong>${formatoCOP(impuesto)}</strong></div>` : ''}
+        ${propina > 0 ? `<div class="receipt-totals-row"><span>PROPINA</span><strong>+${formatoCOP(propina)}</strong></div>` : ''}
+        <div class="receipt-totals-row total-final"><span>TOTAL:</span><strong>${formatoCOP(factura.total)}</strong></div>
+      </div>
+      <p class="receipt-pay"><strong>Forma de Pago:</strong> ${escapar(metodoEtiqueta)}${factura.referencia_pago ? ` · Ref. ${escapar(factura.referencia_pago)}` : ''}</p>
+      <p class="receipt-thanks">${escapar(cfg.facturaMensaje)}</p>
     </div>
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 no-print">
-      <button type="button" class="btn btn-text" data-action="ver-perfil"><i class="bi bi-pencil"></i>Datos empresa</button>
+      <button type="button" class="btn btn-text" data-action="ir-configuracion"><i class="bi bi-gear"></i>Configurar factura</button>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button>
         <a class="btn btn-outline-brand" href="${whatsappHref}" target="_blank" rel="noopener noreferrer"><i class="bi bi-whatsapp"></i>Enviar por WhatsApp</a>
@@ -741,6 +858,11 @@ document.addEventListener('click', async (event) => {
       notificar(`Reenviamos el código a ${estado.emailRecuperacion}.`, 'info');
     }
     if (action === 'ver-perfil') modalPerfil();
+    if (action === 'ir-configuracion') {
+      cerrarModalActual();
+      estado.vista = 'configuracion';
+      renderShell();
+    }
     if (action === 'probar-timbre') {
       reproducirTimbrePedido();
       notificar('Timbre de pedidos activado.');
@@ -1089,6 +1211,30 @@ document.addEventListener('submit', async (event) => {
       renderShell();
       notificar('Datos de empresa y perfil actualizados.');
     }
+    if (form.dataset.form === 'configuracion') {
+      const porcentajeNum = Number(datos.impuesto_porcentaje);
+      const porcentaje = Number.isFinite(porcentajeNum) && porcentajeNum >= 0 && porcentajeNum <= 50 ? porcentajeNum : 8;
+      const { data, error } = await supabase.auth.updateUser({
+        data: {
+          nombre: (datos.nombre || '').trim(),
+          nit: (datos.nit || '').trim(),
+          direccion: (datos.direccion || '').trim(),
+          telefono: (datos.telefono || '').trim(),
+          resolucion: (datos.resolucion || '').trim(),
+          vigencia: (datos.vigencia || '').trim(),
+          factura_titulo: (datos.factura_titulo || '').trim() || 'FACTURA DE VENTA',
+          factura_prefijo: (datos.factura_prefijo ?? '').trim(),
+          factura_mensaje: (datos.factura_mensaje || '').trim() || 'GRACIAS POR SU PREFERENCIA',
+          impuesto_habilitado: datos.impuesto_habilitado === 'on',
+          impuesto_nombre: (datos.impuesto_nombre || '').trim() || 'IMP CONSUMO',
+          impuesto_porcentaje: porcentaje,
+        },
+      });
+      if (error) throw error;
+      estado.usuario = data.user;
+      renderShell();
+      notificar('Configuración de empresa e impuestos guardada.');
+    }
     if (form.dataset.form === 'categoria') {
       const valores = { nombre: datos.nombre.trim(), descripcion: datos.descripcion.trim() || null };
       await ejecutar(() => form.dataset.id ? supabase.from('ml_categorias').update(valores).eq('id', form.dataset.id) : supabase.from('ml_categorias').insert(valores), 'Categoría guardada.', 'categorias');
@@ -1127,7 +1273,7 @@ document.addEventListener('submit', async (event) => {
       notificar(`Comanda #${comanda.numero} creada y enviada a cocina.`);
     }
     if (form.dataset.form === 'factura') {
-      const payload = prepararFactura(estado.carrito, datos);
+      const payload = prepararFactura(estado.carrito, datos, tasaImpuestoActual());
       const { data, error } = await supabase.rpc('ml_crear_factura', payload);
       if (error) throw error;
       if (estado.comandaActivaId) {

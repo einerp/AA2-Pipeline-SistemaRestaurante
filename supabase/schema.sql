@@ -247,6 +247,7 @@ end $$;
 
 drop function if exists public.ml_crear_factura(text, text, jsonb);
 drop function if exists public.ml_crear_factura(text, text, jsonb, text, numeric, numeric, text);
+drop function if exists public.ml_crear_factura(text, text, jsonb, text, numeric, numeric, text, numeric);
 
 create or replace function public.ml_crear_factura(
   p_cliente_nombre text,
@@ -255,7 +256,8 @@ create or replace function public.ml_crear_factura(
   p_metodo_pago text default 'efectivo',
   p_descuento numeric default 0,
   p_propina numeric default 0,
-  p_referencia_pago text default null
+  p_referencia_pago text default null,
+  p_tasa_impuesto numeric default 0.08
 ) returns public.ml_facturas
 language plpgsql
 security invoker
@@ -269,6 +271,7 @@ declare
   v_subtotal numeric(12,2) := 0;
   v_descuento numeric(12,2) := 0;
   v_base numeric(12,2) := 0;
+  v_tasa numeric(6,4) := 0.08;
   v_impuesto numeric(12,2) := 0;
   v_propina numeric(12,2) := 0;
   v_total numeric(12,2) := 0;
@@ -303,7 +306,8 @@ begin
 
   v_descuento := least(greatest(coalesce(round(p_descuento, 2), 0), 0), v_subtotal);
   v_base := v_subtotal - v_descuento;
-  v_impuesto := round(v_base * 0.08, 2);
+  v_tasa := least(greatest(coalesce(p_tasa_impuesto, 0.08), 0), 1);
+  v_impuesto := round(v_base * v_tasa, 2);
   v_propina := greatest(coalesce(round(p_propina, 2), 0), 0);
   v_total := round(v_base + v_impuesto + v_propina, 2);
   v_metodo := lower(coalesce(nullif(trim(p_metodo_pago), ''), 'efectivo'));
@@ -352,7 +356,7 @@ begin
 end;
 $$;
 
-grant execute on function public.ml_crear_factura(text, text, jsonb, text, numeric, numeric, text) to authenticated;
+grant execute on function public.ml_crear_factura(text, text, jsonb, text, numeric, numeric, text, numeric) to authenticated;
 
 do $$
 begin

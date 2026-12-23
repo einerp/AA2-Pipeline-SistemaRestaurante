@@ -73,18 +73,19 @@ export function formatoCOP(valor) {
   return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(valor) || 0);
 }
 
-export function prepararFactura(carrito, cliente) {
+export function prepararFactura(carrito, cliente, tasa = TASA_IMPUESTO) {
   if (!carrito.length) throw new RangeError('Agregue al menos un producto.');
   const nombre = cliente?.nombre?.trim();
   if (!nombre || nombre.length < 2) throw new RangeError('Ingrese el nombre del cliente.');
+  if (!Number.isFinite(tasa) || tasa < 0 || tasa > 1) throw new RangeError('La tasa de impuesto no es válida.');
   const resumen = calcularResumenCobro(carrito, {
     descuento: cliente?.descuento ?? 0,
     propina: cliente?.propina ?? 0,
-  });
+  }, tasa);
   const metodoRaw = String(cliente?.metodo_pago || 'efectivo').trim().toLowerCase();
   const metodoPago = METODOS_PAGO_POS.includes(metodoRaw) ? metodoRaw : 'efectivo';
   const referencia = cliente?.referencia_pago?.trim() || null;
-  return {
+  const payload = {
     p_cliente_nombre: nombre,
     p_cliente_documento: cliente?.documento?.trim() || '222222222222',
     p_items: carrito.map(({ producto_id, cantidad }) => ({ producto_id, cantidad })),
@@ -93,6 +94,10 @@ export function prepararFactura(carrito, cliente) {
     p_propina: resumen.propina,
     p_referencia_pago: referencia,
   };
+  if (tasa !== TASA_IMPUESTO) {
+    payload.p_tasa_impuesto = tasa;
+  }
+  return payload;
 }
 
 export function generarTextoWhatsAppFactura(factura, opciones = {}) {
@@ -100,22 +105,27 @@ export function generarTextoWhatsAppFactura(factura, opciones = {}) {
     throw new TypeError('La factura no es válida.');
   }
   const negocio = opciones.negocio?.trim() || 'Mesa Lista';
+  const nit = opciones.nit?.trim() || '';
   const direccion = opciones.direccion?.trim() || '';
   const telefonoEmpresa = opciones.telefonoEmpresa?.trim() || '';
+  const prefijo = opciones.prefijo?.trim() ?? '#';
+  const impuestoEtiqueta = opciones.impuestoEtiqueta?.trim() || 'IVA (8 %)';
   const metodo = opciones.metodoEtiqueta?.trim() || factura.metodo_pago || 'Efectivo';
   const detalles = Array.isArray(factura.detalle_factura) ? factura.detalle_factura : [];
   const descuento = Number(factura.descuento || 0);
+  const impuesto = Number(factura.impuesto || 0);
   const propina = Number(factura.propina || 0);
 
   const lineas = [
-    `*${negocio} · Factura #${factura.numero ?? ''}*`,
+    `*${negocio} · Factura ${prefijo}${factura.numero ?? ''}*`,
   ];
+  if (nit) lineas.push(`NIT: ${nit}`);
   if (direccion) lineas.push(`Dir: ${direccion}`);
   if (telefonoEmpresa) lineas.push(`Tel: ${telefonoEmpresa}`);
   lineas.push(
     `Cliente: ${factura.cliente_nombre || 'Consumidor final'}`,
-    `Documento: ${factura.cliente_documento || '222222222222'}`,
-    `Método: ${metodo}${factura.referencia_pago ? ` (Ref. ${factura.referencia_pago})` : ''}`,
+    `Cédula/NIT: ${factura.cliente_documento || '222222222222'}`,
+    `Forma de pago: ${metodo}${factura.referencia_pago ? ` (Ref. ${factura.referencia_pago})` : ''}`,
     '',
     '*Detalle:*',
     ...detalles.map((d) => `• ${d.cantidad}x ${d.producto_nombre}: ${formatoCOP(d.subtotal)}`),
@@ -123,10 +133,10 @@ export function generarTextoWhatsAppFactura(factura, opciones = {}) {
     `Subtotal: ${formatoCOP(factura.subtotal)}`,
   );
   if (descuento > 0) lineas.push(`Descuento: -${formatoCOP(descuento)}`);
-  lineas.push(`IVA (8 %): ${formatoCOP(factura.impuesto)}`);
+  if (impuesto > 0) lineas.push(`${impuestoEtiqueta}: ${formatoCOP(impuesto)}`);
   if (propina > 0) lineas.push(`Propina: +${formatoCOP(propina)}`);
   lineas.push(`*Total: ${formatoCOP(factura.total)}*`);
-  lineas.push('', '¡Gracias por su compra!');
+  lineas.push('', opciones.mensajePie?.trim() || '¡Gracias por su preferencia!');
   return lineas.join('\n');
 }
 

@@ -106,6 +106,10 @@ test('prepara factura con método de pago digital, descuento, propina y referenc
   assert.equal(payload.p_descuento, 2000);
   assert.equal(payload.p_propina, 1500);
   assert.equal(payload.p_referencia_pago, 'WMP-8891');
+  assert.equal(payload.p_tasa_impuesto, undefined);
+
+  const sinImpuesto = prepararFactura(carrito, { nombre: 'Laura' }, 0);
+  assert.equal(sinImpuesto.p_tasa_impuesto, 0);
 });
 
 test('genera texto y enlace de WhatsApp para factura POS', () => {
@@ -124,16 +128,24 @@ test('genera texto y enlace de WhatsApp para factura POS', () => {
   };
   const texto = generarTextoWhatsAppFactura(factura, {
     negocio: 'El Rancho',
+    nit: '901846396',
     direccion: 'Cra 15 # 24-10',
     telefonoEmpresa: '3001112233',
+    prefijo: 'FV',
+    impuestoEtiqueta: 'IMP CONSUMO 8%',
     metodoEtiqueta: 'Wompi',
   });
-  assert.match(texto, /\*El Rancho · Factura #15\*/);
+  assert.match(texto, /\*El Rancho · Factura FV15\*/);
+  assert.match(texto, /NIT: 901846396/);
   assert.match(texto, /Dir: Cra 15 # 24-10/);
   assert.match(texto, /Tel: 3001112233/);
+  assert.match(texto, /IMP CONSUMO 8%/);
   assert.match(texto, /Bandeja paisa/);
   assert.match(texto, /Descuento: -/);
   assert.match(texto, /Propina: \+/);
+
+  const sinImp = generarTextoWhatsAppFactura({ ...factura, impuesto: 0, total: 29000 }, { negocio: 'El Rancho' });
+  assert.doesNotMatch(sinImp, /IVA|IMP/);
 
   const urlConTel = urlWhatsAppFactura(factura, { telefono: '300 123 4567' });
   assert.match(urlConTel, /^https:\/\/wa\.me\/573001234567\?text=/);
