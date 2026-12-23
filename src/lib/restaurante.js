@@ -82,15 +82,20 @@ export function prepararComanda(items, datos = {}) {
       subtotal: redondear(cantidad * precio),
     };
   });
+  const cabecera = {
+    mesa_id: datos.mesa_id || null,
+    mesa_nombre: mesaNombre,
+    cliente_nombre: clienteNombre,
+    cliente_documento: clienteDocumento,
+    notas: datos.notas?.trim() || null,
+    estado: 'pendiente',
+  };
+  if (datos.mesero_id) {
+    cabecera.mesero_id = datos.mesero_id;
+    cabecera.mesero_nombre = datos.mesero_nombre?.trim() || null;
+  }
   return {
-    cabecera: {
-      mesa_id: datos.mesa_id || null,
-      mesa_nombre: mesaNombre,
-      cliente_nombre: clienteNombre,
-      cliente_documento: clienteDocumento,
-      notas: datos.notas?.trim() || null,
-      estado: 'pendiente',
-    },
+    cabecera,
     detalles,
     totales: calcularTotales(items),
   };
@@ -310,4 +315,292 @@ export function prepararMesero(datos = {}) {
     activo: datos.activo === undefined ? true : Boolean(datos.activo === true || datos.activo === 'on'),
     notas: datos.notas?.trim() || null,
   };
+}
+
+export const TIPOS_REGLA_COMISION = [
+  { id: 'porcentaje', etiqueta: 'Porcentaje de venta (%)' },
+  { id: 'categoria_producto', etiqueta: 'Por categoría del menú' },
+  { id: 'categoria_precio', etiqueta: 'Por categoría de precio (rango)' },
+];
+
+export const MODOS_VALOR_COMISION = [
+  { id: 'porcentaje', etiqueta: 'Porcentaje (%)' },
+  { id: 'fijo', etiqueta: 'Valor fijo ($ COP)' },
+];
+
+export function etiquetaTipoReglaComision(id) {
+  if (id === 'manual') return 'Asignación manual';
+  return TIPOS_REGLA_COMISION.find((t) => t.id === id)?.etiqueta || 'Porcentaje de venta (%)';
+}
+
+export function prepararReglaComision(datos = {}) {
+  const tipoValido = TIPOS_REGLA_COMISION.some((t) => t.id === datos.tipo);
+  const tipo = tipoValido ? datos.tipo : 'porcentaje';
+  const modoValor = tipo === 'porcentaje'
+    ? 'porcentaje'
+    : (datos.modo_valor === 'fijo' ? 'fijo' : 'porcentaje');
+  const valor = redondear(datos.valor);
+  if (!Number.isFinite(valor) || valor <= 0) {
+    throw new RangeError('El valor de la comisión debe ser mayor que cero.');
+  }
+  if (modoValor === 'porcentaje' && valor > 100) {
+    throw new RangeError('El porcentaje de comisión no puede superar el 100%.');
+  }
+
+  let categoriaId = null;
+  let precioMin = 0;
+  let precioMax = null;
+
+  if (tipo === 'categoria_producto') {
+    categoriaId = datos.categoria_id?.trim() || null;
+    if (!categoriaId) throw new RangeError('Seleccione una categoría del menú para la regla.');
+  }
+  if (tipo === 'categoria_precio') {
+    precioMin = datos.precio_min === '' || datos.precio_min === undefined || datos.precio_min === null
+      ? 0
+      : redondear(datos.precio_min);
+    if (!Number.isFinite(precioMin) || precioMin < 0) {
+      throw new RangeError('El precio mínimo debe ser cero o mayor.');
+    }
+    const maxVacio = datos.precio_max === '' || datos.precio_max === undefined || datos.precio_max === null;
+    precioMax = maxVacio ? null : redondear(datos.precio_max);
+    if (precioMax !== null && (!Number.isFinite(precioMax) || precioMax < precioMin)) {
+      throw new RangeError('El precio máximo debe ser mayor o igual al precio mínimo.');
+    }
+  }
+
+  const nombreBruto = datos.nombre?.trim();
+  if (nombreBruto !== undefined && nombreBruto.length > 0 && nombreBruto.length < 2) {
+    throw new RangeError('El nombre de la regla debe tener al menos 2 caracteres.');
+  }
+  const nombreDefault = tipo === 'categoria_producto'
+    ? 'Comisión por categoría'
+    : tipo === 'categoria_precio'
+      ? 'Comisión por categoría de precio'
+      : `Comisión ${valor}%`;
+
+  return {
+    nombre: nombreBruto || nombreDefault,
+    mesero_id: datos.mesero_id?.trim() || null,
+    tipo,
+    modo_valor: modoValor,
+    valor,
+    categoria_id: categoriaId,
+    precio_min: precioMin,
+    precio_max: precioMax,
+    activa: datos.activa === undefined ? true : Boolean(datos.activa === true || datos.activa === 'on'),
+  };
+}
+
+export function calcularComisionVenta({ mesero, factura = {}, itemsFactura = [], productos = [], reglas = [] } = {}) {
+  const baseItems = redondear(itemsFactura.reduce((suma, item) => {
+    const sub = item.subtotal !== undefined
+      ? Number(item.subtotal)
+      : (Number(item.precio_unitario ?? item.precio) || 0) * (Number(item.cantidad) || 0);
+    return suma + (Number.isFinite(sub) ? sub : 0);
+  }, 0));
+  const subtotalBruto = factura?.subtotal !== undefined ? Number(factura.subtotal) : baseItems;
+  const descuento = Number(factura?.descuento) || 0;
+  const baseCalculo = redondear(Math.max(0, (Number.isFinite(subtotalBruto) ? subtotalBruto : 0) - descuento));
+
+  const vacio = {
+    monto: 0,
+    base_calculo: baseCalculo,
+    porcentaje: 0,
+    tipo: 'porcentaje',
+    regla_id: null,
+    regla_nombre: null,
+  };
+
+  if (!mesero?.id || baseCalculo <= 0 || !Array.isArray(reglas) || !reglas.length) {
+    return vacio;
+  }
+
+  const activas = reglas.filter((r) => r.activa !== false);
+  const especificas = activas.filter((r) => r.mesero_id === mesero.id);
+  const generales = activas.filter((r) => !r.mesero_id);
+  const pool = especificas.length ? especificas : generales;
+  if (!pool.length) return vacio;
+
+  const productosMap = new Map((productos || []).map((p) => [p.id, p]));
+  const reglasCategoria = pool.filter((r) => r.tipo === 'categoria_producto' && r.categoria_id);
+  const reglasPrecio = pool
+    .filter((r) => r.tipo === 'categoria_precio')
+    .sort((a, b) => (Number(b.precio_min) || 0) - (Number(a.precio_min) || 0));
+  const reglasPorcentaje = pool.filter((r) => r.tipo === 'porcentaje');
+
+  let montoTotal = 0;
+  let baseCubierta = 0;
+  let reglaPrincipal = null;
+  const reglasUsadas = new Set();
+
+  if (reglasCategoria.length && itemsFactura.length) {
+    for (const item of itemsFactura) {
+      const producto = productosMap.get(item.producto_id);
+      const categoriaId = item.categoria_id || producto?.categoria_id || null;
+      const reglaCat = reglasCategoria.find((r) => r.categoria_id === categoriaId);
+      if (!reglaCat) continue;
+      const cantidad = Number(item.cantidad) || 1;
+      const itemSub = redondear(
+        item.subtotal !== undefined
+          ? Number(item.subtotal)
+          : (Number(item.precio_unitario ?? item.precio ?? producto?.precio) || 0) * cantidad,
+      );
+      const comisionItem = reglaCat.modo_valor === 'fijo'
+        ? redondear(cantidad * Number(reglaCat.valor))
+        : redondear(itemSub * (Number(reglaCat.valor) / 100));
+      montoTotal = redondear(montoTotal + comisionItem);
+      baseCubierta = redondear(baseCubierta + itemSub);
+      reglaPrincipal = reglaPrincipal || reglaCat;
+      reglasUsadas.add(reglaCat.nombre);
+    }
+  }
+
+  const baseRestante = redondear(Math.max(0, baseCalculo - baseCubierta));
+  if (baseRestante > 0) {
+    const reglaPrecio = reglasPrecio.find((r) => {
+      const min = Number(r.precio_min) || 0;
+      const max = r.precio_max === null || r.precio_max === undefined ? Infinity : Number(r.precio_max);
+      return baseCalculo >= min && baseCalculo <= max;
+    });
+
+    const reglaFallback = reglaPrecio || reglasPorcentaje[0] || null;
+    if (reglaFallback) {
+      const comisionResto = reglaFallback.modo_valor === 'fijo'
+        ? redondear(Number(reglaFallback.valor))
+        : redondear(baseRestante * (Number(reglaFallback.valor) / 100));
+      montoTotal = redondear(montoTotal + comisionResto);
+      if (!reglaPrincipal) reglaPrincipal = reglaFallback;
+      reglasUsadas.add(reglaFallback.nombre);
+    }
+  }
+
+  if (montoTotal <= 0 && !reglaPrincipal) return vacio;
+
+  const porcentajeEfectivo = baseCalculo > 0 ? redondear((montoTotal / baseCalculo) * 100) : 0;
+  return {
+    monto: redondear(montoTotal),
+    base_calculo: baseCalculo,
+    porcentaje: porcentajeEfectivo,
+    tipo: reglaPrincipal?.tipo || 'porcentaje',
+    regla_id: reglaPrincipal?.id || null,
+    regla_nombre: reglasUsadas.size > 1 ? [...reglasUsadas].join(' + ') : (reglaPrincipal?.nombre || null),
+  };
+}
+
+export function prepararComisionManual(datos = {}) {
+  const meseroId = datos.mesero_id?.trim();
+  const meseroNombre = datos.mesero_nombre?.trim();
+  if (!meseroId || !meseroNombre || meseroNombre.length < 2) {
+    throw new RangeError('Seleccione el mesero para asignar la comisión.');
+  }
+  const baseCalculo = datos.base_calculo === '' || datos.base_calculo === undefined || datos.base_calculo === null
+    ? 0
+    : redondear(datos.base_calculo);
+  const porcentaje = datos.porcentaje === '' || datos.porcentaje === undefined || datos.porcentaje === null
+    ? 0
+    : redondear(datos.porcentaje);
+  const monto = redondear(datos.monto);
+  if (!Number.isFinite(baseCalculo) || baseCalculo < 0) throw new RangeError('La base de venta no es válida.');
+  if (!Number.isFinite(porcentaje) || porcentaje < 0) throw new RangeError('El porcentaje no es válido.');
+  if (!Number.isFinite(monto) || monto <= 0) throw new RangeError('El monto de comisión debe ser mayor que cero.');
+
+  const tiposValidos = ['porcentaje', 'categoria_producto', 'categoria_precio', 'manual'];
+  const tipo = tiposValidos.includes(datos.tipo) ? datos.tipo : 'manual';
+  const estado = datos.estado === 'pagada' ? 'pagada' : 'pendiente';
+  return {
+    mesero_id: meseroId,
+    mesero_nombre: meseroNombre,
+    factura_id: datos.factura_id?.trim() || null,
+    factura_numero: datos.factura_numero ? Number(datos.factura_numero) : null,
+    regla_id: datos.regla_id?.trim() || null,
+    regla_nombre: datos.regla_nombre?.trim() || null,
+    tipo,
+    base_calculo: baseCalculo,
+    porcentaje,
+    monto,
+    estado,
+    notas: datos.notas?.trim() || null,
+    pagado_en: estado === 'pagada' ? (datos.pagado_en || new Date().toISOString()) : null,
+  };
+}
+
+export function resumenComisiones(comisiones = [], meseros = []) {
+  if (!Array.isArray(comisiones)) throw new TypeError('Las comisiones deben ser una lista.');
+  const mapa = new Map();
+  for (const m of meseros || []) {
+    mapa.set(m.id, {
+      mesero_id: m.id,
+      mesero_nombre: m.nombre,
+      pendiente: 0,
+      pagada: 0,
+      total: 0,
+      ventasBase: 0,
+      cantidad: 0,
+    });
+  }
+
+  let totalPendiente = 0;
+  let totalPagada = 0;
+  let cantidadPendientes = 0;
+  let cantidadPagadas = 0;
+
+  for (const c of comisiones) {
+    const monto = Number(c.monto) || 0;
+    const base = Number(c.base_calculo) || 0;
+    const clave = c.mesero_id || c.mesero_nombre || 'sin-mesero';
+    if (!mapa.has(clave)) {
+      mapa.set(clave, {
+        mesero_id: c.mesero_id || null,
+        mesero_nombre: c.mesero_nombre || 'Mesero',
+        pendiente: 0,
+        pagada: 0,
+        total: 0,
+        ventasBase: 0,
+        cantidad: 0,
+      });
+    }
+    const fila = mapa.get(clave);
+    fila.total = redondear(fila.total + monto);
+    fila.ventasBase = redondear(fila.ventasBase + base);
+    fila.cantidad += 1;
+
+    if (c.estado === 'pagada') {
+      totalPagada = redondear(totalPagada + monto);
+      fila.pagada = redondear(fila.pagada + monto);
+      cantidadPagadas += 1;
+    } else {
+      totalPendiente = redondear(totalPendiente + monto);
+      fila.pendiente = redondear(fila.pendiente + monto);
+      cantidadPendientes += 1;
+    }
+  }
+
+  const porMesero = [...mapa.values()].sort((a, b) => b.total - a.total || a.mesero_nombre.localeCompare(b.mesero_nombre));
+  return {
+    totalPendiente,
+    totalPagada,
+    totalGeneral: redondear(totalPendiente + totalPagada),
+    cantidadPendientes,
+    cantidadPagadas,
+    totalRegistros: comisiones.length,
+    porMesero,
+  };
+}
+
+export function generarCSVComisiones(comisiones) {
+  if (!Array.isArray(comisiones)) throw new TypeError('Las comisiones deben ser una lista.');
+  const encabezado = ['Fecha', 'Mesero', 'Factura', 'Tipo', 'Regla', 'BaseVenta', 'Porcentaje', 'Comision', 'Estado'].join(',');
+  const filas = comisiones.map((c) => [
+    c.creado_en || '',
+    c.mesero_nombre || '',
+    c.factura_numero ? `#${c.factura_numero}` : 'Manual',
+    etiquetaTipoReglaComision(c.tipo),
+    c.regla_nombre || '',
+    redondear(c.base_calculo || 0),
+    redondear(c.porcentaje || 0),
+    redondear(c.monto || 0),
+    c.estado || 'pendiente',
+  ].map(escaparCeldaCSV).join(','));
+  return [encabezado, ...filas].join('\n');
 }

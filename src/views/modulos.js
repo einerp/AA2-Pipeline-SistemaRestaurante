@@ -5,15 +5,19 @@ import {
   ESTADOS_COMANDA,
   ESTADOS_MESA,
   METODOS_PAGO,
+  MODOS_VALOR_COMISION,
+  TIPOS_REGLA_COMISION,
   TURNOS_MESERO,
   calcularCuadrePorMetodo,
   calcularMetricasVentas,
   calcularResumenContable,
   etiquetaMetodoPago,
+  etiquetaTipoReglaComision,
   etiquetaTurnoMesero,
   nivelEsperaComanda,
   productosBajoStock,
   productosMasVendidos,
+  resumenComisiones,
   resumenMesas,
   resumenMeseros,
 } from '../lib/restaurante.js';
@@ -302,11 +306,13 @@ export function formularioCliente(cliente = {}) {
 
 export function formularioComanda(estado, mesaPreseleccionada = '') {
   const activos = estado.productos.filter((p) => p.activo && p.stock > 0);
+  const meserosActivos = (estado.meseros || []).filter((m) => m.activo !== false);
   return `<form data-form="comanda" novalidate>
     <div class="row g-3 mb-3">
       <div class="col-md-6"><label for="comanda-mesa" class="form-label">Mesa</label><select class="form-select" id="comanda-mesa" name="mesa_id"><option value="">Para llevar / Sin mesa</option>${estado.mesas.map((m) => `<option value="${m.id}" ${mesaPreseleccionada === m.id ? 'selected' : ''}>${escapar(m.nombre)} (${escapar(m.zona)})</option>`).join('')}</select></div>
       <div class="col-md-6"><label for="comanda-cliente" class="form-label">Cliente</label><select class="form-select" id="comanda-cliente" name="cliente_id"><option value="">Consumidor final</option>${estado.clientes.map((c) => `<option value="${c.id}">${escapar(c.nombre)} (${escapar(c.documento)})</option>`).join('')}</select></div>
-      <div class="col-12"><label for="comanda-notas" class="form-label">Instrucciones para cocina</label><input class="form-control" id="comanda-notas" name="notas" maxlength="240" placeholder="Ej. Sin cebolla, término medio"></div>
+      ${meserosActivos.length ? `<div class="col-md-6"><label for="comanda-mesero" class="form-label">Mesero asignado (opcional)</label><select class="form-select" id="comanda-mesero" name="mesero_id"><option value="">Sin asignar</option>${meserosActivos.map((m) => `<option value="${m.id}">${escapar(m.nombre)}</option>`).join('')}</select></div>` : ''}
+      <div class="${meserosActivos.length ? 'col-md-6' : 'col-12'}"><label for="comanda-notas" class="form-label">Instrucciones para cocina</label><input class="form-control" id="comanda-notas" name="notas" maxlength="240" placeholder="Ej. Sin cebolla, término medio"></div>
     </div>
     <p class="form-label mb-2">Seleccione cantidades del menú</p>
     ${activos.length ? `<div class="comanda-selector">${activos.map((p) => `<div class="comanda-selector-row"><div><strong>${escapar(p.nombre)}</strong><small class="d-block text-secondary">${formatoCOP(p.precio)} · ${p.stock} disp.</small></div><input class="form-control form-control-sm text-center" style="width:84px" type="number" min="0" max="${p.stock}" step="1" value="0" name="qty_${p.id}" aria-label="Cantidad de ${escapar(p.nombre)}"></div>`).join('')}</div>` : '<div class="alert alert-warning mb-0">No hay productos activos con inventario disponible.</div>'}
@@ -363,5 +369,113 @@ export function formularioMovimiento() {
       <div class="col-md-6"><label for="mov-notas" class="form-label">Notas</label><input class="form-control" id="mov-notas" name="notas" maxlength="240" placeholder="Detalle adicional"></div>
     </div>
     <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar movimiento</button></div>
+  </form>`;
+}
+
+function descripcionReglaComision(regla, categorias = []) {
+  if (regla.tipo === 'categoria_producto') {
+    const cat = categorias.find((c) => c.id === regla.categoria_id);
+    return `Categoría: ${cat ? cat.nombre : 'Eliminada'}`;
+  }
+  if (regla.tipo === 'categoria_precio') {
+    const min = formatoCOP(regla.precio_min || 0);
+    const max = regla.precio_max !== null && regla.precio_max !== undefined ? formatoCOP(regla.precio_max) : 'en adelante';
+    return `Rango: ${min} — ${max}`;
+  }
+  return 'Sobre venta neta';
+}
+
+export function vistaComisiones(estado) {
+  const meseros = estado.meseros || [];
+  const categorias = estado.categorias || [];
+  const reglas = estado.comisionesReglas || [];
+  const comisiones = estado.comisiones || [];
+  const filtro = estado.filtroComision || 'todas';
+  const resumen = resumenComisiones(comisiones, meseros);
+  const reglasActivas = reglas.filter((r) => r.activa !== false).length;
+  const filtradas = filtro === 'todas' ? comisiones : comisiones.filter((c) => c.estado === filtro);
+  const disabled = estado.sqlPendiente ? 'disabled' : '';
+
+  return `${encabezadoVista(
+    { titulo: 'Comisiones de meseros', texto: 'Configure reglas por porcentaje o por categoría de precio y controle los pagos por mesero.' },
+    `<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="exportar-comisiones-csv" ${comisiones.length ? '' : 'disabled'}><i class="bi bi-download"></i>Exportar CSV</button><button class="btn btn-outline-brand" data-action="nueva-regla-comision" ${disabled}><i class="bi bi-sliders"></i>Nueva regla</button><button class="btn btn-primary-brand" data-action="nueva-comision" ${disabled}><i class="bi bi-plus-lg"></i>Asignar comisión</button></div>`,
+  )}
+  ${avisoSqlPendiente(estado.sqlPendiente)}
+  <section class="mini-stats mb-4">
+    <div class="mini-stat"><span>Pendiente por pagar</span><strong class="text-danger">${formatoCOP(resumen.totalPendiente)}</strong></div>
+    <div class="mini-stat"><span>Comisiones pagadas</span><strong class="text-success">${formatoCOP(resumen.totalPagada)}</strong></div>
+    <div class="mini-stat"><span>Total generado</span><strong>${formatoCOP(resumen.totalGeneral)}</strong></div>
+    <div class="mini-stat"><span>Reglas activas</span><strong>${reglasActivas}</strong></div>
+  </section>
+
+  <section class="panel mb-4">
+    <div class="panel-heading"><div><h3>Reglas de comisión</h3><p>Defina porcentaje de venta o categorías de precio / menú por mesero o generales</p></div><button class="btn btn-sm btn-outline-brand" data-action="nueva-regla-comision" ${disabled}><i class="bi bi-plus-lg"></i>Agregar regla</button></div>
+    ${reglas.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Regla</th><th>Mesero</th><th>Criterio</th><th>Comisión</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead><tbody>${reglas.map((r) => {
+      const mesero = meseros.find((m) => m.id === r.mesero_id);
+      const valorTexto = r.modo_valor === 'fijo' ? `${formatoCOP(r.valor)} fijo` : `${Number(r.valor)}%`;
+      return `<tr><td><strong>${escapar(r.nombre)}</strong><small class="d-block text-secondary">${escapar(etiquetaTipoReglaComision(r.tipo))}</small></td><td>${escapar(mesero ? mesero.nombre : 'Todos los meseros')}</td><td>${escapar(descripcionReglaComision(r, categorias))}</td><td class="amount">${escapar(valorTexto)}</td><td><button type="button" class="btn btn-sm p-0 border-0 bg-transparent" data-action="alternar-regla-comision" data-id="${r.id}" title="Activar o desactivar regla" ${disabled}><span class="state-pill ${r.activa === false ? 'inactive' : ''}">${r.activa === false ? 'Inactiva' : 'Activa'}</span></button></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-regla-comision" data-id="${r.id}" aria-label="Editar ${escapar(r.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-regla-comision" data-id="${r.id}" aria-label="Eliminar ${escapar(r.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`;
+    }).join('')}</tbody></table></div>` : estadoVacio('sliders', 'Sin reglas de comisión', 'Cree reglas por porcentaje o por categoría de precio para calcular automáticamente las comisiones.', estado.sqlPendiente ? '' : 'data-action="nueva-regla-comision"', 'Crear primera regla')}
+  </section>
+
+  ${resumen.porMesero.length ? `<section class="panel mb-4">
+    <div class="panel-heading"><div><h3>Resumen por mesero</h3><p>Acumulado de comisiones pendientes, pagadas y ventas atendidas</p></div></div>
+    <div class="cuadre-grid">
+      ${resumen.porMesero.map((m) => `<article class="cuadre-card">
+        <span>${escapar(m.mesero_nombre)}</span>
+        <strong class="${m.pendiente > 0 ? 'text-danger' : 'text-success'}">${formatoCOP(m.pendiente)} pend.</strong>
+        <small>Pagadas ${formatoCOP(m.pagada)} · ${m.cantidad} reg.</small>
+        ${m.pendiente > 0 && m.mesero_id ? `<button type="button" class="btn btn-sm btn-outline-brand mt-2" data-action="liquidar-mesero-comisiones" data-id="${m.mesero_id}" ${disabled}><i class="bi bi-check2-all"></i>Liquidar</button>` : ''}
+      </article>`).join('')}
+    </div>
+  </section>` : ''}
+
+  <div class="category-filters" aria-label="Filtrar comisiones">
+    <button class="filter-chip ${filtro === 'todas' ? 'active' : ''}" data-action="filtrar-comision" data-id="todas">Todas (${resumen.totalRegistros})</button>
+    <button class="filter-chip ${filtro === 'pendiente' ? 'active' : ''}" data-action="filtrar-comision" data-id="pendiente">Pendientes (${resumen.cantidadPendientes})</button>
+    <button class="filter-chip ${filtro === 'pagada' ? 'active' : ''}" data-action="filtrar-comision" data-id="pagada">Pagadas (${resumen.cantidadPagadas})</button>
+  </div>
+
+  <section class="panel">${filtradas.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Fecha</th><th>Mesero</th><th>Origen / Regla</th><th class="text-end">Base venta</th><th class="text-end">Comisión</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtradas.map((c) => `<tr><td>${fecha(c.creado_en)}</td><td><strong>${escapar(c.mesero_nombre)}</strong>${c.notas ? `<small class="d-block text-secondary">${escapar(c.notas)}</small>` : ''}</td><td><strong>${c.factura_numero ? `Factura #${c.factura_numero}` : 'Asignación directa'}</strong><small class="d-block text-secondary">${escapar(c.regla_nombre || etiquetaTipoReglaComision(c.tipo))}${Number(c.porcentaje) > 0 ? ` (${Number(c.porcentaje)}%)` : ''}</small></td><td class="text-end">${formatoCOP(c.base_calculo)}</td><td class="text-end amount text-success">${formatoCOP(c.monto)}</td><td><button type="button" class="btn btn-sm p-0 border-0 bg-transparent" data-action="pagar-comision" data-id="${c.id}" title="Cambiar estado de pago" ${disabled}><span class="state-pill ${c.estado === 'pagada' ? '' : 'inactive'}">${c.estado === 'pagada' ? 'Pagada' : 'Pendiente'}</span></button></td><td class="text-end"><button class="btn btn-sm btn-light text-danger" data-action="eliminar-comision" data-id="${c.id}" aria-label="Eliminar comisión de ${escapar(c.mesero_nombre)}"><i class="bi bi-trash3"></i></button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('percent', 'Sin comisiones registradas', 'Asigne comisiones directamente o seleccione un mesero al facturar en el POS.', estado.sqlPendiente ? '' : 'data-action="nueva-comision"', 'Asignar comisión')}</section>`;
+}
+
+export function formularioReglaComision(estado, regla = {}) {
+  const meseros = estado.meseros || [];
+  const categorias = estado.categorias || [];
+  const tipoActual = regla.tipo || 'porcentaje';
+  const modoActual = tipoActual === 'porcentaje' ? 'porcentaje' : (regla.modo_valor || 'porcentaje');
+  return `<form data-form="regla-comision" data-id="${regla.id || ''}" novalidate>
+    <div class="row g-3">
+      <div class="col-12"><label for="regla-nombre" class="form-label">Nombre de la regla (opcional)</label><input class="form-control" id="regla-nombre" name="nombre" value="${escapar(regla.nombre)}" maxlength="80" placeholder="Ej. Meseros bebidas 10% o Ventas > $50.000"></div>
+      <div class="col-md-6"><label for="regla-mesero" class="form-label">Mesero</label><select class="form-select" id="regla-mesero" name="mesero_id"><option value="">Todos los meseros (general)</option>${meseros.map((m) => `<option value="${m.id}" ${regla.mesero_id === m.id ? 'selected' : ''}>${escapar(m.nombre)}</option>`).join('')}</select></div>
+      <div class="col-md-6"><label for="regla-tipo" class="form-label">Tipo de asignación</label><select class="form-select" id="regla-tipo" name="tipo">${TIPOS_REGLA_COMISION.map((t) => `<option value="${t.id}" ${tipoActual === t.id ? 'selected' : ''}>${escapar(t.etiqueta)}</option>`).join('')}</select></div>
+      <div class="col-12 ${tipoActual === 'categoria_producto' ? '' : 'd-none'}" id="regla-bloque-categoria"><label for="regla-categoria" class="form-label">Categoría del menú</label><select class="form-select" id="regla-categoria" name="categoria_id"><option value="">Seleccione una categoría…</option>${categorias.map((c) => `<option value="${c.id}" ${regla.categoria_id === c.id ? 'selected' : ''}>${escapar(c.nombre)}</option>`).join('')}</select></div>
+      <div class="col-md-6 ${tipoActual === 'categoria_precio' ? '' : 'd-none'}" id="regla-bloque-precio-min"><label for="regla-precio-min" class="form-label">Desde monto venta (COP)</label><input class="form-control" id="regla-precio-min" name="precio_min" type="number" min="0" step="100" value="${regla.precio_min ?? 0}"></div>
+      <div class="col-md-6 ${tipoActual === 'categoria_precio' ? '' : 'd-none'}" id="regla-bloque-precio-max"><label for="regla-precio-max" class="form-label">Hasta monto (vacío = sin límite)</label><input class="form-control" id="regla-precio-max" name="precio_max" type="number" min="0" step="100" value="${regla.precio_max ?? ''}" placeholder="Opcional"></div>
+      <div class="col-md-6 ${tipoActual === 'porcentaje' ? 'd-none' : ''}" id="regla-bloque-modo"><label for="regla-modo" class="form-label">Forma de cálculo</label><select class="form-select" id="regla-modo" name="modo_valor">${MODOS_VALOR_COMISION.map((m) => `<option value="${m.id}" ${modoActual === m.id ? 'selected' : ''}>${escapar(m.etiqueta)}</option>`).join('')}</select></div>
+      <div class="${tipoActual === 'porcentaje' ? 'col-12' : 'col-md-6'}" id="regla-bloque-valor"><label for="regla-valor" class="form-label" id="regla-valor-label">${modoActual === 'fijo' ? 'Comisión fija (COP)' : 'Porcentaje (%)'}</label><input class="form-control" id="regla-valor" name="valor" type="number" min="0.01" step="0.01" value="${regla.valor ?? ''}" required placeholder="${modoActual === 'fijo' ? '2000' : '5'}"></div>
+      <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" id="regla-activa" name="activa" type="checkbox" ${regla.activa === false ? '' : 'checked'}><label class="form-check-label" for="regla-activa">Regla activa</label></div></div>
+    </div>
+    <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar regla</button></div>
+  </form>`;
+}
+
+export function formularioComisionManual(estado) {
+  const meseros = estado.meseros || [];
+  const facturas = estado.facturas || [];
+  return `<form data-form="comision-manual" novalidate>
+    <div class="row g-3">
+      <div class="col-md-6"><label for="comision-mesero" class="form-label">Mesero</label><select class="form-select" id="comision-mesero" name="mesero_id" required><option value="">Seleccione un mesero…</option>${meseros.map((m) => `<option value="${m.id}">${escapar(m.nombre)}${m.activo === false ? ' (Inactivo)' : ''}</option>`).join('')}</select></div>
+      <div class="col-md-6"><label for="comision-factura" class="form-label">Factura (opcional)</label><select class="form-select" id="comision-factura" name="factura_id"><option value="">Cálculo manual / sin factura</option>${facturas.slice(0, 40).map((f) => `<option value="${f.id}">#${f.numero} · ${escapar(f.cliente_nombre)} (${formatoCOP(f.subtotal)})</option>`).join('')}</select></div>
+      <div class="col-md-4"><label for="comision-base" class="form-label">Base venta (COP)</label><input class="form-control" id="comision-base" name="base_calculo" type="number" min="0" step="100" value="0"></div>
+      <div class="col-md-4"><label for="comision-porcentaje" class="form-label">Porcentaje (%)</label><input class="form-control" id="comision-porcentaje" name="porcentaje" type="number" min="0" max="100" step="0.1" value="0"></div>
+      <div class="col-md-4"><label for="comision-monto" class="form-label">Comisión (COP)</label><input class="form-control" id="comision-monto" name="monto" type="number" min="1" step="1" required placeholder="5000"></div>
+      <div class="col-12 d-none" id="comision-preview-box"><div class="alert alert-light border mb-0 small" id="comision-calculo-preview"></div></div>
+      <input type="hidden" id="comision-tipo-hidden" name="tipo" value="manual">
+      <input type="hidden" id="comision-regla-id-hidden" name="regla_id" value="">
+      <input type="hidden" id="comision-regla-nombre-hidden" name="regla_nombre" value="">
+      <div class="col-md-5"><label for="comision-estado" class="form-label">Estado</label><select class="form-select" id="comision-estado" name="estado"><option value="pendiente">Pendiente por pagar</option><option value="pagada">Pagada de una vez</option></select></div>
+      <div class="col-md-7"><label for="comision-notas" class="form-label">Notas</label><input class="form-control" id="comision-notas" name="notas" maxlength="200" placeholder="Ej. Turno fin de semana"></div>
+    </div>
+    <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit" ${meseros.length ? '' : 'disabled'}><i class="bi bi-check2"></i>Registrar comisión</button></div>
   </form>`;
 }

@@ -17,13 +17,17 @@ import { cargarDatos, supabase, supabaseConfigurado, suscribirTiempoReal } from 
 import { escapar, fecha } from './lib/format.js';
 import {
   METODOS_PAGO,
+  calcularComisionVenta,
   comandaACarrito,
   etiquetaMetodoPago,
+  generarCSVComisiones,
   generarCSVContabilidad,
   generarCSVFacturas,
   prepararComanda,
+  prepararComisionManual,
   prepararMesero,
   prepararMovimientoContable,
+  prepararReglaComision,
   resumenMesas,
   siguienteEstadoComanda,
 } from './lib/restaurante.js';
@@ -31,12 +35,15 @@ import {
   avisoSqlPendiente,
   formularioCliente,
   formularioComanda,
+  formularioComisionManual,
   formularioMesa,
   formularioMesero,
   formularioMovimiento,
+  formularioReglaComision,
   vistaClientes,
   vistaCocina,
   vistaComandas,
+  vistaComisiones,
   vistaContabilidad,
   vistaMesas,
   vistaMeseros,
@@ -54,6 +61,8 @@ const estado = {
   mesas: [],
   clientes: [],
   meseros: [],
+  comisionesReglas: [],
+  comisiones: [],
   comandas: [],
   movimientos: [],
   sqlPendiente: false,
@@ -65,9 +74,11 @@ const estado = {
   filtroComanda: 'activas',
   filtroCocina: 'todas',
   filtroMesero: 'todos',
+  filtroComision: 'todas',
   filtroContabilidad: 'todos',
   comandaActivaId: null,
   mesaPosId: '',
+  meseroPosId: '',
   clientePos: { nombre: 'Consumidor final', documento: '222222222222' },
   pagoPos: { metodo_pago: 'efectivo', descuento: 0, propina: 0, monto_recibido: '', referencia_pago: '' },
   modoAuth: 'login',
@@ -205,6 +216,7 @@ const vistas = [
   ['productos', 'box-seam', 'Productos'],
   ['clientes', 'people', 'Clientes'],
   ['meseros', 'person-badge', 'Meseros'],
+  ['comisiones', 'percent', 'Comisiones'],
   ['facturas', 'receipt', 'Facturas'],
   ['contabilidad', 'journal-check', 'Contabilidad'],
   ['reportes', 'bar-chart-line', 'Reportes'],
@@ -386,6 +398,7 @@ function renderVista() {
   if (estado.vista === 'productos') contenedor.innerHTML = vistaProductos();
   if (estado.vista === 'clientes') contenedor.innerHTML = vistaClientes(estado);
   if (estado.vista === 'meseros') contenedor.innerHTML = vistaMeseros(estado);
+  if (estado.vista === 'comisiones') contenedor.innerHTML = vistaComisiones(estado);
   if (estado.vista === 'pos') contenedor.innerHTML = vistaPOS();
   if (estado.vista === 'facturas') contenedor.innerHTML = vistaFacturas();
   if (estado.vista === 'contabilidad') contenedor.innerHTML = vistaContabilidad(estado);
@@ -485,6 +498,7 @@ function vistaPOS() {
       <div class="cart-totals" id="pos-totales-live">${resumenTotalesHTML(totales)}</div>
       <form data-form="factura" class="checkout-form" novalidate>
         ${estado.mesas.length ? `<div class="mb-2"><label for="select-mesa-pos" class="form-label">Mesa (opcional)</label><select class="form-select" id="select-mesa-pos" name="mesa_id"><option value="">Para llevar / Sin mesa</option>${estado.mesas.map((m) => `<option value="${m.id}" ${estado.mesaPosId === m.id ? 'selected' : ''}>${escapar(m.nombre)} · ${escapar(m.estado)}</option>`).join('')}</select></div>` : ''}
+        ${(estado.meseros || []).some((m) => m.activo !== false) ? `<div class="mb-2"><label for="select-mesero-pos" class="form-label">Mesero (para comisión)</label><select class="form-select" id="select-mesero-pos" name="mesero_id"><option value="">Sin mesero asignado</option>${(estado.meseros || []).filter((m) => m.activo !== false).map((m) => `<option value="${m.id}" ${estado.meseroPosId === m.id ? 'selected' : ''}>${escapar(m.nombre)}</option>`).join('')}</select></div>` : ''}
         ${estado.clientes.length ? `<div class="mb-2"><label for="select-cliente-pos" class="form-label">Cliente guardado</label><select class="form-select" id="select-cliente-pos"><option value="">Ingresar manualmente</option>${estado.clientes.map((c) => `<option value="${c.id}">${escapar(c.nombre)} (${escapar(c.documento)})</option>`).join('')}</select></div>` : ''}
         <div class="mb-2"><label for="cliente-nombre" class="form-label">Cliente</label><input class="form-control" id="cliente-nombre" name="nombre" value="${escapar(estado.clientePos.nombre)}" minlength="2" required></div>
         <div class="mb-2"><label for="cliente-documento" class="form-label">Documento</label><input class="form-control" id="cliente-documento" name="documento" value="${escapar(estado.clientePos.documento)}" required></div>
@@ -970,6 +984,7 @@ document.addEventListener('click', async (event) => {
       estado.carrito = comandaACarrito(comanda, estado.productos);
       estado.comandaActivaId = comanda.id;
       estado.mesaPosId = comanda.mesa_id || '';
+      estado.meseroPosId = comanda.mesero_id || '';
       estado.clientePos = { nombre: comanda.cliente_nombre || 'Consumidor final', documento: comanda.cliente_documento || '222222222222' };
       estado.vista = 'pos';
       renderShell();
@@ -991,14 +1006,18 @@ document.addEventListener('click', async (event) => {
     if (action === 'quitar-item') { estado.carrito = estado.carrito.filter((i) => i.producto_id !== id); renderShell(); }
     if (action === 'enviar-pos-comanda') {
       const mesa = estado.mesas.find((m) => m.id === estado.mesaPosId);
+      const mesero = (estado.meseros || []).find((m) => m.id === estado.meseroPosId);
       const comanda = await crearComandaEnSupabase(estado.carrito, {
         mesa_id: estado.mesaPosId || null,
         mesa_nombre: mesa?.nombre || 'Para llevar',
+        mesero_id: mesero?.id || null,
+        mesero_nombre: mesero?.nombre || null,
         cliente_nombre: estado.clientePos.nombre,
         cliente_documento: estado.clientePos.documento,
       });
       estado.carrito = [];
       estado.mesaPosId = '';
+      estado.meseroPosId = '';
       await refrescar('comandas');
       notificar(`Comanda #${comanda.numero} enviada a cocina.`);
     }
@@ -1116,6 +1135,70 @@ document.addEventListener('click', async (event) => {
     if (action === 'confirmar-eliminar-mesero') {
       await ejecutar(() => supabase.from('ml_meseros').delete().eq('id', id), 'Mesero eliminado.', 'meseros');
     }
+    if (action === 'nueva-regla-comision') abrirModal('Nueva regla de comisión', formularioReglaComision(estado));
+    if (action === 'editar-regla-comision') abrirModal('Editar regla de comisión', formularioReglaComision(estado, (estado.comisionesReglas || []).find((r) => r.id === id)));
+    if (action === 'alternar-regla-comision') {
+      const regla = (estado.comisionesReglas || []).find((r) => r.id === id);
+      if (regla) {
+        await ejecutar(() => supabase.from('ml_comisiones_reglas').update({ activa: !(regla.activa !== false) }).eq('id', id), `Regla "${regla.nombre}" ${regla.activa === false ? 'activada' : 'desactivada'}.`, 'comisiones');
+      }
+    }
+    if (action === 'eliminar-regla-comision') {
+      const regla = (estado.comisionesReglas || []).find((r) => r.id === id);
+      abrirModalConfirmacion({
+        titulo: '¿Eliminar regla de comisión?',
+        mensaje: `Se eliminará la regla <strong>${escapar(regla.nombre)}</strong>.`,
+        textoBoton: 'Sí, eliminar',
+        accion: 'confirmar-eliminar-regla-comision',
+        id,
+      });
+    }
+    if (action === 'confirmar-eliminar-regla-comision') {
+      await ejecutar(() => supabase.from('ml_comisiones_reglas').delete().eq('id', id), 'Regla eliminada.', 'comisiones');
+    }
+    if (action === 'nueva-comision') {
+      if (!(estado.meseros || []).length) {
+        notificar('Registre primero al menos un mesero en el módulo de Meseros.', 'warning');
+        return;
+      }
+      abrirModal('Asignar o calcular comisión', formularioComisionManual(estado));
+    }
+    if (action === 'filtrar-comision') { estado.filtroComision = id; renderVista(); }
+    if (action === 'pagar-comision') {
+      const comision = (estado.comisiones || []).find((c) => c.id === id);
+      if (comision) {
+        const nuevoEstado = comision.estado === 'pagada' ? 'pendiente' : 'pagada';
+        const pagadoEn = nuevoEstado === 'pagada' ? new Date().toISOString() : null;
+        await ejecutar(() => supabase.from('ml_comisiones').update({ estado: nuevoEstado, pagado_en: pagadoEn }).eq('id', id), `Comisión marcada como ${nuevoEstado}.`, 'comisiones');
+      }
+    }
+    if (action === 'liquidar-mesero-comisiones') {
+      const mesero = (estado.meseros || []).find((m) => m.id === id);
+      if (mesero) {
+        await ejecutar(
+          () => supabase.from('ml_comisiones').update({ estado: 'pagada', pagado_en: new Date().toISOString() }).eq('mesero_id', id).eq('estado', 'pendiente'),
+          `Comisiones pendientes de ${mesero.nombre} liquidadas.`,
+          'comisiones',
+        );
+      }
+    }
+    if (action === 'eliminar-comision') {
+      const comision = (estado.comisiones || []).find((c) => c.id === id);
+      abrirModalConfirmacion({
+        titulo: '¿Eliminar comisión?',
+        mensaje: `Se eliminará la comisión de <strong>${escapar(comision.mesero_nombre)}</strong> por ${formatoCOP(comision.monto)}.`,
+        textoBoton: 'Sí, eliminar',
+        accion: 'confirmar-eliminar-comision',
+        id,
+      });
+    }
+    if (action === 'confirmar-eliminar-comision') {
+      await ejecutar(() => supabase.from('ml_comisiones').delete().eq('id', id), 'Comisión eliminada.', 'comisiones');
+    }
+    if (action === 'exportar-comisiones-csv') {
+      descargarCSV(`mesa-lista-comisiones-${new Date().toISOString().slice(0, 10)}.csv`, generarCSVComisiones(estado.comisiones || []));
+      notificar('Reporte de comisiones CSV descargado.');
+    }
   } catch (error) { notificar(errorLegible(error), 'danger'); }
 });
 
@@ -1142,10 +1225,90 @@ document.addEventListener('input', (event) => {
   if (event.target.id === 'pago-propina') { estado.pagoPos.propina = Number(event.target.value) || 0; actualizarResumenPosDOM(); }
   if (event.target.id === 'pago-recibido') { estado.pagoPos.monto_recibido = event.target.value; actualizarResumenPosDOM(); }
   if (event.target.id === 'pago-referencia') { estado.pagoPos.referencia_pago = event.target.value; }
+  if (event.target.id === 'comision-base' || event.target.id === 'comision-porcentaje') {
+    const base = Number(document.querySelector('#comision-base')?.value) || 0;
+    const pct = Number(document.querySelector('#comision-porcentaje')?.value) || 0;
+    const montoInput = document.querySelector('#comision-monto');
+    if (montoInput && base > 0 && pct > 0) {
+      montoInput.value = Math.round((base * pct) / 100);
+    }
+  }
 });
+
+function actualizarCamposReglaComisionDOM() {
+  const tipo = document.querySelector('#regla-tipo')?.value || 'porcentaje';
+  const modoSelect = document.querySelector('#regla-modo');
+  if (tipo === 'porcentaje' && modoSelect) modoSelect.value = 'porcentaje';
+  const modo = tipo === 'porcentaje' ? 'porcentaje' : (modoSelect?.value || 'porcentaje');
+  document.querySelector('#regla-bloque-categoria')?.classList.toggle('d-none', tipo !== 'categoria_producto');
+  document.querySelector('#regla-bloque-precio-min')?.classList.toggle('d-none', tipo !== 'categoria_precio');
+  document.querySelector('#regla-bloque-precio-max')?.classList.toggle('d-none', tipo !== 'categoria_precio');
+  document.querySelector('#regla-bloque-modo')?.classList.toggle('d-none', tipo === 'porcentaje');
+  const bloqueValor = document.querySelector('#regla-bloque-valor');
+  if (bloqueValor) {
+    bloqueValor.className = tipo === 'porcentaje' ? 'col-12' : 'col-md-6';
+  }
+  const label = document.querySelector('#regla-valor-label');
+  const input = document.querySelector('#regla-valor');
+  if (label) label.textContent = modo === 'fijo' ? 'Comisión fija (COP)' : 'Porcentaje (%)';
+  if (input) input.placeholder = modo === 'fijo' ? '2000' : '5';
+}
+
+function actualizarPreviewComisionManualDOM() {
+  const meseroId = document.querySelector('#comision-mesero')?.value;
+  const facturaId = document.querySelector('#comision-factura')?.value;
+  const baseInput = document.querySelector('#comision-base');
+  const pctInput = document.querySelector('#comision-porcentaje');
+  const montoInput = document.querySelector('#comision-monto');
+  const tipoHidden = document.querySelector('#comision-tipo-hidden');
+  const reglaIdHidden = document.querySelector('#comision-regla-id-hidden');
+  const reglaNombreHidden = document.querySelector('#comision-regla-nombre-hidden');
+  const previewBox = document.querySelector('#comision-preview-box');
+  const previewText = document.querySelector('#comision-calculo-preview');
+
+  const mesero = (estado.meseros || []).find((m) => m.id === meseroId);
+  const factura = estado.facturas.find((f) => f.id === facturaId);
+  if (factura && baseInput) {
+    baseInput.value = Math.max(0, Number(factura.subtotal || 0) - Number(factura.descuento || 0));
+  }
+  if (!mesero) {
+    previewBox?.classList.add('d-none');
+    return;
+  }
+
+  const baseActual = Number(baseInput?.value) || 0;
+  const calc = calcularComisionVenta({
+    mesero,
+    factura: factura || { subtotal: baseActual, descuento: 0 },
+    itemsFactura: factura?.detalle_factura || [],
+    productos: estado.productos,
+    reglas: estado.comisionesReglas || [],
+  });
+
+  if (calc.monto > 0) {
+    if (pctInput) pctInput.value = calc.porcentaje;
+    if (montoInput) montoInput.value = calc.monto;
+    if (tipoHidden) tipoHidden.value = calc.tipo;
+    if (reglaIdHidden) reglaIdHidden.value = calc.regla_id || '';
+    if (reglaNombreHidden) reglaNombreHidden.value = calc.regla_nombre || '';
+    if (previewBox && previewText) {
+      previewBox.classList.remove('d-none');
+      previewText.innerHTML = `<i class="bi bi-calculator me-1"></i>Regla aplicada: <strong>${escapar(calc.regla_nombre || 'Regla automática')}</strong> · Comisión sugerida: <strong>${formatoCOP(calc.monto)}</strong> (${calc.porcentaje}%).`;
+    }
+  } else if (previewBox && previewText) {
+    if (tipoHidden) tipoHidden.value = 'manual';
+    if (reglaIdHidden) reglaIdHidden.value = '';
+    if (reglaNombreHidden) reglaNombreHidden.value = '';
+    previewBox.classList.remove('d-none');
+    previewText.innerHTML = '<i class="bi bi-info-circle me-1"></i>No hay regla automática coincidente para este mesero o monto; puede ingresar el porcentaje o el valor manualmente.';
+  }
+}
 
 document.addEventListener('change', (event) => {
   if (event.target.id === 'select-mesa-pos') estado.mesaPosId = event.target.value;
+  if (event.target.id === 'select-mesero-pos') estado.meseroPosId = event.target.value;
+  if (event.target.id === 'regla-tipo' || event.target.id === 'regla-modo') actualizarCamposReglaComisionDOM();
+  if (event.target.id === 'comision-mesero' || event.target.id === 'comision-factura') actualizarPreviewComisionManualDOM();
   if (event.target.id === 'pago-metodo') {
     estado.pagoPos.metodo_pago = event.target.value;
     estado.pagoPos.monto_recibido = '';
@@ -1284,6 +1447,20 @@ document.addEventListener('submit', async (event) => {
       const valores = prepararMesero({ ...datos, activo: datos.activo === 'on' });
       await ejecutar(() => form.dataset.id ? supabase.from('ml_meseros').update(valores).eq('id', form.dataset.id) : supabase.from('ml_meseros').insert(valores), 'Mesero guardado.', 'meseros');
     }
+    if (form.dataset.form === 'regla-comision') {
+      const valores = prepararReglaComision({ ...datos, activa: datos.activa === 'on' });
+      await ejecutar(() => form.dataset.id ? supabase.from('ml_comisiones_reglas').update(valores).eq('id', form.dataset.id) : supabase.from('ml_comisiones_reglas').insert(valores), 'Regla de comisión guardada.', 'comisiones');
+    }
+    if (form.dataset.form === 'comision-manual') {
+      const mesero = (estado.meseros || []).find((m) => m.id === datos.mesero_id);
+      const factura = estado.facturas.find((f) => f.id === datos.factura_id);
+      const valores = prepararComisionManual({
+        ...datos,
+        mesero_nombre: mesero?.nombre || '',
+        factura_numero: factura?.numero || null,
+      });
+      await ejecutar(() => supabase.from('ml_comisiones').insert(valores), 'Comisión registrada.', 'comisiones');
+    }
     if (form.dataset.form === 'movimiento') {
       const valores = prepararMovimientoContable(datos);
       await ejecutar(() => supabase.from('ml_movimientos_contables').insert(valores), 'Movimiento contable registrado.', 'contabilidad');
@@ -1294,9 +1471,12 @@ document.addEventListener('submit', async (event) => {
         .map((p) => ({ producto_id: p.id, nombre: p.nombre, precio: p.precio, cantidad: Number(datos[`qty_${p.id}`]), stock: p.stock }));
       const mesa = estado.mesas.find((m) => m.id === datos.mesa_id);
       const cliente = estado.clientes.find((c) => c.id === datos.cliente_id);
+      const mesero = (estado.meseros || []).find((m) => m.id === datos.mesero_id);
       const comanda = await crearComandaEnSupabase(items, {
         mesa_id: mesa?.id || null,
         mesa_nombre: mesa?.nombre || 'Para llevar',
+        mesero_id: mesero?.id || null,
+        mesero_nombre: mesero?.nombre || null,
         cliente_nombre: cliente?.nombre || 'Consumidor final',
         cliente_documento: cliente?.documento || '222222222222',
         notas: datos.notas,
@@ -1306,6 +1486,9 @@ document.addEventListener('submit', async (event) => {
       notificar(`Comanda #${comanda.numero} creada y enviada a cocina.`);
     }
     if (form.dataset.form === 'factura') {
+      const meseroSeleccionadoId = datos.mesero_id || estado.meseroPosId || '';
+      const meseroAsignado = (estado.meseros || []).find((m) => m.id === meseroSeleccionadoId) || null;
+      const itemsVendidos = estado.carrito.map((item) => ({ ...item }));
       const payload = prepararFactura(estado.carrito, datos, tasaImpuestoActual());
       const { data, error } = await supabase.rpc('ml_crear_factura', payload);
       if (error) throw error;
@@ -1315,13 +1498,48 @@ document.addEventListener('submit', async (event) => {
       if (estado.mesaPosId) {
         await supabase.from('ml_mesas').update({ estado: 'disponible' }).eq('id', estado.mesaPosId);
       }
+      let mensajeComision = '';
+      if (meseroAsignado) {
+        try {
+          await supabase.from('ml_facturas').update({ mesero_id: meseroAsignado.id, mesero_nombre: meseroAsignado.nombre }).eq('id', data.id);
+          const calculo = calcularComisionVenta({
+            mesero: meseroAsignado,
+            factura: data,
+            itemsFactura: itemsVendidos,
+            productos: estado.productos,
+            reglas: estado.comisionesReglas || [],
+          });
+          if (calculo.monto > 0) {
+            const comisionPayload = prepararComisionManual({
+              mesero_id: meseroAsignado.id,
+              mesero_nombre: meseroAsignado.nombre,
+              factura_id: data.id,
+              factura_numero: data.numero,
+              regla_id: calculo.regla_id,
+              regla_nombre: calculo.regla_nombre,
+              tipo: calculo.tipo,
+              base_calculo: calculo.base_calculo,
+              porcentaje: calculo.porcentaje,
+              monto: calculo.monto,
+              estado: 'pendiente',
+            });
+            const { error: errorComision } = await supabase.from('ml_comisiones').insert(comisionPayload);
+            if (!errorComision) {
+              mensajeComision = ` · Comisión para ${meseroAsignado.nombre}: ${formatoCOP(calculo.monto)}`;
+            }
+          }
+        } catch {
+          // Si las columnas o tablas de comisiones aún no han sido migradas en Supabase, no bloquea la facturación
+        }
+      }
       estado.carrito = [];
       estado.comandaActivaId = null;
       estado.mesaPosId = '';
+      estado.meseroPosId = '';
       estado.clientePos = { nombre: 'Consumidor final', documento: '222222222222' };
       resetPagoPos();
       await refrescar('facturas');
-      notificar(`Factura #${data.numero} creada e inventario actualizado.`);
+      notificar(`Factura #${data.numero} creada e inventario actualizado${mensajeComision}.`);
       const factura = estado.facturas.find((f) => f.id === data.id);
       if (factura) modalFactura(factura);
     }
