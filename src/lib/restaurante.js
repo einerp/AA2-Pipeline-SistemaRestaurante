@@ -269,3 +269,45 @@ export function generarCSVContabilidad(movimientos) {
   ].map(escaparCeldaCSV).join(','));
   return [encabezado, ...filas].join('\n');
 }
+
+export const TURNOS_MESERO = [
+  { id: 'completo', etiqueta: 'Turno completo' },
+  { id: 'mañana', etiqueta: 'Mañana' },
+  { id: 'tarde', etiqueta: 'Tarde' },
+  { id: 'noche', etiqueta: 'Noche' },
+];
+
+export function etiquetaTurnoMesero(id) {
+  return TURNOS_MESERO.find((t) => t.id === id)?.etiqueta || 'Turno completo';
+}
+
+export function resumenMeseros(meseros) {
+  if (!Array.isArray(meseros)) throw new TypeError('Los meseros deben ser una lista.');
+  return meseros.reduce(
+    (acc, m) => {
+      acc.total += 1;
+      if (m.activo === false) acc.inactivos += 1;
+      else acc.activos += 1;
+      return acc;
+    },
+    { total: 0, activos: 0, inactivos: 0 },
+  );
+}
+
+export function prepararMesero(datos = {}) {
+  const nombre = datos.nombre?.trim();
+  const documento = datos.documento?.trim();
+  if (!nombre || nombre.length < 2) throw new RangeError('El nombre del mesero es obligatorio.');
+  if (!documento || documento.length < 3) throw new RangeError('El documento del mesero es obligatorio.');
+  const turnosValidos = TURNOS_MESERO.map((t) => t.id);
+  const turno = turnosValidos.includes(datos.turno) ? datos.turno : 'completo';
+  return {
+    nombre,
+    documento,
+    telefono: datos.telefono?.trim() || null,
+    turno,
+    zona: datos.zona?.trim() || null,
+    activo: datos.activo === undefined ? true : Boolean(datos.activo === true || datos.activo === 'on'),
+    notas: datos.notas?.trim() || null,
+  };
+}

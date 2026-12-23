@@ -22,6 +22,7 @@ import {
   generarCSVContabilidad,
   generarCSVFacturas,
   prepararComanda,
+  prepararMesero,
   prepararMovimientoContable,
   resumenMesas,
   siguienteEstadoComanda,
@@ -31,12 +32,14 @@ import {
   formularioCliente,
   formularioComanda,
   formularioMesa,
+  formularioMesero,
   formularioMovimiento,
   vistaClientes,
   vistaCocina,
   vistaComandas,
   vistaContabilidad,
   vistaMesas,
+  vistaMeseros,
   vistaReportes,
 } from './views/modulos.js';
 
@@ -50,6 +53,7 @@ const estado = {
   facturas: [],
   mesas: [],
   clientes: [],
+  meseros: [],
   comandas: [],
   movimientos: [],
   sqlPendiente: false,
@@ -60,6 +64,7 @@ const estado = {
   busquedaCatalogo: '',
   filtroComanda: 'activas',
   filtroCocina: 'todas',
+  filtroMesero: 'todos',
   filtroContabilidad: 'todos',
   comandaActivaId: null,
   mesaPosId: '',
@@ -199,6 +204,7 @@ const vistas = [
   ['categorias', 'tags', 'Categorías'],
   ['productos', 'box-seam', 'Productos'],
   ['clientes', 'people', 'Clientes'],
+  ['meseros', 'person-badge', 'Meseros'],
   ['facturas', 'receipt', 'Facturas'],
   ['contabilidad', 'journal-check', 'Contabilidad'],
   ['reportes', 'bar-chart-line', 'Reportes'],
@@ -379,6 +385,7 @@ function renderVista() {
   if (estado.vista === 'categorias') contenedor.innerHTML = vistaCategorias();
   if (estado.vista === 'productos') contenedor.innerHTML = vistaProductos();
   if (estado.vista === 'clientes') contenedor.innerHTML = vistaClientes(estado);
+  if (estado.vista === 'meseros') contenedor.innerHTML = vistaMeseros(estado);
   if (estado.vista === 'pos') contenedor.innerHTML = vistaPOS();
   if (estado.vista === 'facturas') contenedor.innerHTML = vistaFacturas();
   if (estado.vista === 'contabilidad') contenedor.innerHTML = vistaContabilidad(estado);
@@ -1087,6 +1094,28 @@ document.addEventListener('click', async (event) => {
     if (action === 'confirmar-eliminar-cliente') {
       await ejecutar(() => supabase.from('ml_clientes').delete().eq('id', id), 'Cliente eliminado.', 'clientes');
     }
+    if (action === 'nuevo-mesero') abrirModal('Nuevo mesero', formularioMesero());
+    if (action === 'editar-mesero') abrirModal('Editar mesero', formularioMesero((estado.meseros || []).find((m) => m.id === id)));
+    if (action === 'filtrar-mesero') { estado.filtroMesero = id; renderVista(); }
+    if (action === 'alternar-mesero') {
+      const mesero = (estado.meseros || []).find((m) => m.id === id);
+      if (mesero) {
+        await ejecutar(() => supabase.from('ml_meseros').update({ activo: !(mesero.activo !== false) }).eq('id', id), `Mesero "${mesero.nombre}" ${mesero.activo === false ? 'activado' : 'desactivado'}.`, 'meseros');
+      }
+    }
+    if (action === 'eliminar-mesero') {
+      const mesero = (estado.meseros || []).find((m) => m.id === id);
+      abrirModalConfirmacion({
+        titulo: '¿Eliminar mesero?',
+        mensaje: `Se eliminará a <strong>${escapar(mesero.nombre)}</strong> del módulo de meseros.`,
+        textoBoton: 'Sí, eliminar',
+        accion: 'confirmar-eliminar-mesero',
+        id,
+      });
+    }
+    if (action === 'confirmar-eliminar-mesero') {
+      await ejecutar(() => supabase.from('ml_meseros').delete().eq('id', id), 'Mesero eliminado.', 'meseros');
+    }
   } catch (error) { notificar(errorLegible(error), 'danger'); }
 });
 
@@ -1250,6 +1279,10 @@ document.addEventListener('submit', async (event) => {
     if (form.dataset.form === 'cliente') {
       const valores = { nombre: datos.nombre.trim(), documento: datos.documento.trim(), telefono: datos.telefono.trim() || null, correo: datos.correo.trim() || null, notas: datos.notas.trim() || null };
       await ejecutar(() => form.dataset.id ? supabase.from('ml_clientes').update(valores).eq('id', form.dataset.id) : supabase.from('ml_clientes').insert(valores), 'Cliente guardado.', 'clientes');
+    }
+    if (form.dataset.form === 'mesero') {
+      const valores = prepararMesero({ ...datos, activo: datos.activo === 'on' });
+      await ejecutar(() => form.dataset.id ? supabase.from('ml_meseros').update(valores).eq('id', form.dataset.id) : supabase.from('ml_meseros').insert(valores), 'Mesero guardado.', 'meseros');
     }
     if (form.dataset.form === 'movimiento') {
       const valores = prepararMovimientoContable(datos);

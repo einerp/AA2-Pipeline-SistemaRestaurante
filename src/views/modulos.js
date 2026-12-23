@@ -5,14 +5,17 @@ import {
   ESTADOS_COMANDA,
   ESTADOS_MESA,
   METODOS_PAGO,
+  TURNOS_MESERO,
   calcularCuadrePorMetodo,
   calcularMetricasVentas,
   calcularResumenContable,
   etiquetaMetodoPago,
+  etiquetaTurnoMesero,
   nivelEsperaComanda,
   productosBajoStock,
   productosMasVendidos,
   resumenMesas,
+  resumenMeseros,
 } from '../lib/restaurante.js';
 
 function badgeEspera(comanda) {
@@ -196,6 +199,51 @@ export function vistaClientes(estado) {
   )}
   ${avisoSqlPendiente(estado.sqlPendiente)}
   <section class="panel">${estado.clientes.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Notas</th><th class="text-end">Acciones</th></tr></thead><tbody>${estado.clientes.map((cl) => `<tr><td><strong>${escapar(cl.nombre)}</strong></td><td>${escapar(cl.documento)}</td><td>${escapar(cl.telefono || 'Sin teléfono')}<small class="d-block text-secondary">${escapar(cl.correo || 'Sin correo')}</small></td><td>${escapar(cl.notas || '—')}</td><td><div class="table-actions"><button class="btn btn-sm btn-outline-brand" data-action="cliente-a-pos" data-id="${cl.id}" title="Seleccionar en POS"><i class="bi bi-cart-check"></i></button><button class="btn btn-sm btn-light" data-action="editar-cliente" data-id="${cl.id}" aria-label="Editar ${escapar(cl.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-cliente" data-id="${cl.id}" aria-label="Eliminar ${escapar(cl.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('people', 'Aún no hay clientes guardados', 'Agregue clientes frecuentes para seleccionarlos con un clic al facturar.', estado.sqlPendiente ? '' : 'data-action="nuevo-cliente"', 'Agregar cliente')}</section>`;
+}
+
+export function vistaMeseros(estado) {
+  const meseros = estado.meseros || [];
+  const filtro = estado.filtroMesero || 'todos';
+  const resumen = resumenMeseros(meseros);
+  const filtrados = meseros.filter((m) => {
+    if (filtro === 'activos') return m.activo !== false;
+    if (filtro === 'inactivos') return m.activo === false;
+    return true;
+  });
+  const disabled = estado.sqlPendiente ? 'disabled' : '';
+
+  return `${encabezadoVista(
+    { titulo: 'Personal de meseros', texto: 'Registre los datos, turno y zona de atención de cada mesero del restaurante.' },
+    `<button class="btn btn-primary-brand" data-action="nuevo-mesero" ${disabled}><i class="bi bi-person-plus"></i>Nuevo mesero</button>`,
+  )}
+  ${avisoSqlPendiente(estado.sqlPendiente)}
+  <section class="mini-stats mb-4">
+    <div class="mini-stat"><span>Total meseros</span><strong>${resumen.total}</strong></div>
+    <div class="mini-stat"><span>Activos</span><strong class="text-success">${resumen.activos}</strong></div>
+    <div class="mini-stat"><span>Inactivos</span><strong>${resumen.inactivos}</strong></div>
+  </section>
+  <div class="category-filters" aria-label="Filtrar meseros">
+    <button class="filter-chip ${filtro === 'todos' ? 'active' : ''}" data-action="filtrar-mesero" data-id="todos">Todos (${resumen.total})</button>
+    <button class="filter-chip ${filtro === 'activos' ? 'active' : ''}" data-action="filtrar-mesero" data-id="activos">Activos (${resumen.activos})</button>
+    <button class="filter-chip ${filtro === 'inactivos' ? 'active' : ''}" data-action="filtrar-mesero" data-id="inactivos">Inactivos (${resumen.inactivos})</button>
+  </div>
+  <section class="panel">${filtrados.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Mesero</th><th>Documento</th><th>Teléfono</th><th>Turno y zona</th><th>Estado</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtrados.map((m) => `<tr><td><strong>${escapar(m.nombre)}</strong>${m.notas ? `<small class="d-block text-secondary">${escapar(m.notas)}</small>` : ''}</td><td>${escapar(m.documento)}</td><td>${escapar(m.telefono || 'Sin teléfono')}</td><td><strong>${escapar(etiquetaTurnoMesero(m.turno))}</strong><small class="d-block text-secondary">${escapar(m.zona || 'Sin zona asignada')}</small></td><td><button type="button" class="btn btn-sm p-0 border-0 bg-transparent" data-action="alternar-mesero" data-id="${m.id}" title="Cambiar estado" ${disabled}><span class="state-pill ${m.activo === false ? 'inactive' : ''}">${m.activo === false ? 'Inactivo' : 'Activo'}</span></button></td><td><div class="table-actions"><button class="btn btn-sm btn-light" data-action="editar-mesero" data-id="${m.id}" aria-label="Editar ${escapar(m.nombre)}"><i class="bi bi-pencil"></i></button><button class="btn btn-sm btn-light text-danger" data-action="eliminar-mesero" data-id="${m.id}" aria-label="Eliminar ${escapar(m.nombre)}"><i class="bi bi-trash3"></i></button></div></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('person-badge', 'Aún no hay meseros en esta vista', 'Registre los datos de sus meseros para llevar el control de turnos y zonas.', estado.sqlPendiente ? '' : 'data-action="nuevo-mesero"', 'Registrar mesero')}</section>`;
+}
+
+export function formularioMesero(mesero = {}) {
+  const turnoActual = mesero.turno || 'completo';
+  return `<form data-form="mesero" data-id="${mesero.id || ''}" novalidate>
+    <div class="row g-3">
+      <div class="col-12"><label for="mesero-nombre" class="form-label">Nombre completo</label><input class="form-control" id="mesero-nombre" name="nombre" value="${escapar(mesero.nombre)}" minlength="2" maxlength="100" required placeholder="Ej. Andrés Morales"></div>
+      <div class="col-md-6"><label for="mesero-doc" class="form-label">Documento / Cédula</label><input class="form-control" id="mesero-doc" name="documento" value="${escapar(mesero.documento)}" minlength="3" maxlength="30" required placeholder="1030000000"></div>
+      <div class="col-md-6"><label for="mesero-tel" class="form-label">Teléfono</label><input class="form-control" id="mesero-tel" name="telefono" value="${escapar(mesero.telefono)}" maxlength="30" placeholder="300 000 0000"></div>
+      <div class="col-md-6"><label for="mesero-turno" class="form-label">Turno</label><select class="form-select" id="mesero-turno" name="turno">${TURNOS_MESERO.map((t) => `<option value="${t.id}" ${turnoActual === t.id ? 'selected' : ''}>${escapar(t.etiqueta)}</option>`).join('')}</select></div>
+      <div class="col-md-6"><label for="mesero-zona" class="form-label">Zona asignada</label><input class="form-control" id="mesero-zona" name="zona" value="${escapar(mesero.zona)}" maxlength="40" placeholder="Ej. Salón / Terraza"></div>
+      <div class="col-12"><label for="mesero-notas" class="form-label">Notas / Horario</label><textarea class="form-control" id="mesero-notas" name="notas" rows="2" maxlength="200" placeholder="Observaciones o días de descanso">${escapar(mesero.notas)}</textarea></div>
+      <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" id="mesero-activo" name="activo" type="checkbox" ${mesero.activo === false ? '' : 'checked'}><label class="form-check-label" for="mesero-activo">Activo en servicio</label></div></div>
+    </div>
+    <div class="d-flex justify-content-end gap-2 mt-4"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button class="btn btn-primary-brand" type="submit"><i class="bi bi-check2"></i>Guardar mesero</button></div>
+  </form>`;
 }
 
 export function vistaReportes(estado) {
