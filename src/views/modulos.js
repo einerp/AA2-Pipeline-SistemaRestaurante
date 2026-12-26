@@ -9,6 +9,7 @@ import {
   TIPOS_REGLA_COMISION,
   TURNOS_MESERO,
   calcularCuadrePorMetodo,
+  calcularImpuestosPorPagar,
   calcularMetricasVentas,
   calcularResumenContable,
   etiquetaMetodoPago,
@@ -17,6 +18,7 @@ import {
   nivelEsperaComanda,
   productosBajoStock,
   productosMasVendidos,
+  reportePagosFacturas,
   resumenComisiones,
   resumenMesas,
   resumenMeseros,
@@ -254,17 +256,22 @@ export function vistaReportes(estado) {
   const metricas = calcularMetricasVentas(estado.facturas);
   const topProductos = productosMasVendidos(estado.facturas, 6);
   const bajoStock = productosBajoStock(estado.productos, 5);
+  const filtroMetodo = estado.filtroReporteMetodo || 'todos';
+  const busquedaFactura = estado.busquedaReporteFactura || '';
+  const reportePagos = reportePagosFacturas(estado.facturas, filtroMetodo, busquedaFactura);
+  const metodosConVentas = reportePagos.resumenPorMetodo.filter((m) => m.cantidad > 0 || m.id === 'efectivo');
+
   return `${encabezadoVista(
-    { titulo: 'Reportes y cierre operativo', texto: 'Indicadores de ventas, productos destacados y alertas de inventario.' },
+    { titulo: 'Reportes y cierre operativo', texto: 'Indicadores de ventas, formas de pago por factura, productos destacados y alertas de inventario.' },
     `<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="exportar-csv" ${estado.facturas.length ? '' : 'disabled'}><i class="bi bi-download"></i>Exportar CSV</button><button class="btn btn-primary-brand" data-action="imprimir-reporte"><i class="bi bi-printer"></i>Imprimir cierre</button></div>`,
   )}
   <div id="reporte-imprimible">
     <section class="metrics-grid" aria-label="Resumen de cierre">
       <article class="metric-card metric-featured"><div class="metric-icon"><i class="bi bi-cash-coin"></i></div><span>Total facturado</span><strong>${formatoCOP(metricas.total)}</strong><small>${metricas.cantidad} facturas · Subtotal ${formatoCOP(metricas.subtotal)}</small></article>
-      <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-graph-up-arrow"></i></div><span>Ticket promedio</span><strong>${formatoCOP(metricas.ticketPromedio)}</strong><small>IVA recaudado: ${formatoCOP(metricas.impuesto)}</small></article>
+      <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-graph-up-arrow"></i></div><span>Ticket promedio</span><strong>${formatoCOP(metricas.ticketPromedio)}</strong><small>Impuesto recaudado: ${formatoCOP(metricas.impuesto)}</small></article>
       <article class="metric-card"><div class="metric-icon soft-blue"><i class="bi bi-exclamation-triangle"></i></div><span>Alertas de stock</span><strong>${bajoStock.length}</strong><small>Productos con 5 o menos unidades</small></article>
     </section>
-    <section class="dashboard-grid">
+    <section class="dashboard-grid mb-4">
       <div class="panel">
         <div class="panel-heading"><div><h3>Productos más vendidos</h3><p>Ranking por unidades facturadas</p></div></div>
         ${topProductos.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Producto</th><th class="text-end">Unidades</th><th class="text-end">Ingresos</th></tr></thead><tbody>${topProductos.map((p) => `<tr><td><strong>${escapar(p.nombre)}</strong></td><td class="text-end"><span class="count-pill">${p.cantidad}</span></td><td class="text-end amount">${formatoCOP(p.ingresos)}</td></tr>`).join('')}</tbody></table></div>` : estadoVacio('bar-chart', 'Sin datos de ventas', 'Cuando emita facturas verá aquí los platos más populares.')}
@@ -273,6 +280,28 @@ export function vistaReportes(estado) {
         <div class="panel-heading"><div><h3>Reposición de inventario</h3><p>Productos activos con bajo stock</p></div></div>
         ${bajoStock.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Producto</th><th class="text-end">Existencias</th></tr></thead><tbody>${bajoStock.map((p) => `<tr><td><strong>${escapar(p.nombre)}</strong><small class="d-block text-secondary">SKU ${escapar(p.sku)}</small></td><td class="text-end"><span class="stock-pill low">${p.stock} und.</span></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('check2-circle', 'Inventario saludable', 'Todos los productos activos tienen más de 5 unidades disponibles.')}
       </div>
+    </section>
+    <section class="panel">
+      <div class="panel-heading">
+        <div><h3>Formas de pago y pagadores por factura</h3><p>Registro por número de factura, método de pago, referencia y cliente que pagó</p></div>
+      </div>
+      <div class="cuadre-grid">
+        ${metodosConVentas.map((m) => `<article class="cuadre-card">
+          <span>${escapar(m.etiqueta)}</span>
+          <strong class="text-success">${formatoCOP(m.total)}</strong>
+          <small>${m.cantidad} factura(s)</small>
+        </article>`).join('')}
+      </div>
+      <div class="px-4 pb-2">
+        <div class="pos-tools mb-2">
+          <div class="search-box"><i class="bi bi-search"></i><input type="search" class="form-control" id="buscar-reporte-factura" value="${escapar(busquedaFactura)}" placeholder="Buscar por # factura, cliente o documento…" aria-label="Buscar factura en reportes"></div>
+        </div>
+        <div class="category-filters mb-2" aria-label="Filtrar reportes por forma de pago">
+          <button class="filter-chip ${filtroMetodo === 'todos' ? 'active' : ''}" data-action="filtrar-reporte-metodo" data-id="todos">Todas (${estado.facturas.length})</button>
+          ${METODOS_PAGO.map((m) => `<button class="filter-chip ${filtroMetodo === m.id ? 'active' : ''}" data-action="filtrar-reporte-metodo" data-id="${m.id}">${escapar(m.etiqueta)}</button>`).join('')}
+        </div>
+      </div>
+      ${reportePagos.registros.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Factura</th><th>Fecha</th><th>Quién pagó (Cliente)</th><th>Forma de pago</th><th class="text-end">Impuesto</th><th class="text-end">Total pagado</th></tr></thead><tbody>${reportePagos.registros.map((f) => `<tr><td><strong class="invoice-number">#${f.numero}</strong></td><td>${fecha(f.creado_en)}</td><td><strong>${escapar(f.cliente_nombre)}</strong><small class="d-block text-secondary">Doc. ${escapar(f.cliente_documento)}</small></td><td><span class="count-pill">${escapar(f.metodo_etiqueta)}</span>${f.referencia_pago ? `<small class="d-block text-secondary mt-1">Ref. ${escapar(f.referencia_pago)}</small>` : ''}</td><td class="text-end">${formatoCOP(f.impuesto)}</td><td class="text-end amount">${formatoCOP(f.total)}</td></tr>`).join('')}</tbody></table></div>` : estadoVacio('receipt', 'Sin pagos registrados en esta búsqueda', 'Cambie el filtro de forma de pago o registre una nueva venta en el POS.')}
     </section>
   </div>`;
 }
@@ -324,12 +353,13 @@ export function vistaContabilidad(estado) {
   const filtro = estado.filtroContabilidad || 'todos';
   const movimientos = estado.movimientos || [];
   const resumen = calcularResumenContable(movimientos);
+  const impuestos = calcularImpuestosPorPagar(estado.facturas || [], movimientos);
   const cuadreMetodos = calcularCuadrePorMetodo(movimientos).filter((item) => item.cantidad > 0 || item.id === 'efectivo');
   const filtrados = filtro === 'todos' ? movimientos : movimientos.filter((m) => m.tipo === filtro);
   const disabled = estado.sqlPendiente ? 'disabled' : '';
 
   return `${encabezadoVista(
-    { titulo: 'Contabilidad y caja', texto: 'Controle ingresos de ventas, arqueo por método de pago, gastos y balance neto.' },
+    { titulo: 'Contabilidad y caja', texto: 'Controle ingresos de ventas, egresos, impuestos por pagar y arqueo por método de pago.' },
     `<div class="d-flex flex-wrap gap-2"><button class="btn btn-outline-brand" data-action="exportar-contabilidad-csv" ${movimientos.length ? '' : 'disabled'}><i class="bi bi-download"></i>Exportar CSV</button><button class="btn btn-primary-brand" data-action="nuevo-movimiento" ${disabled}><i class="bi bi-plus-lg"></i>Registrar movimiento</button></div>`,
   )}
   ${avisoSqlPendiente(estado.sqlPendiente)}
@@ -337,6 +367,17 @@ export function vistaContabilidad(estado) {
     <article class="metric-card metric-featured"><div class="metric-icon"><i class="bi bi-wallet2"></i></div><span>Balance neto</span><strong>${formatoCOP(resumen.balance)}</strong><small>${resumen.totalMovimientos} movimientos registrados</small></article>
     <article class="metric-card"><div class="metric-icon soft-green"><i class="bi bi-arrow-down-left-circle"></i></div><span>Total ingresos</span><strong class="text-success">${formatoCOP(resumen.ingresos)}</strong><small>${resumen.cantidadIngresos} registros (incluye POS)</small></article>
     <article class="metric-card"><div class="metric-icon"><i class="bi bi-arrow-up-right-circle"></i></div><span>Total egresos</span><strong class="text-danger">${formatoCOP(resumen.egresos)}</strong><small>${resumen.cantidadEgresos} gastos operativos</small></article>
+  </section>
+  <section class="panel mb-4">
+    <div class="panel-heading">
+      <div><h3>Impuestos por pagar</h3><p>Impuesto recaudado en facturación POS frente a egresos registrados en categoría Pago de impuestos</p></div>
+      ${impuestos.impuestoPorPagar > 0 ? `<button type="button" class="btn btn-sm btn-outline-brand" data-action="nuevo-pago-impuesto" data-monto="${impuestos.impuestoPorPagar}" ${disabled}><i class="bi bi-check2-circle"></i>Registrar pago</button>` : ''}
+    </div>
+    <div class="cuadre-grid">
+      <article class="cuadre-card"><span>Impuestos por pagar</span><strong class="${impuestos.impuestoPorPagar > 0 ? 'text-danger' : 'text-success'}">${formatoCOP(impuestos.impuestoPorPagar)}</strong><small>Saldo tributario pendiente</small></article>
+      <article class="cuadre-card"><span>Impuesto recaudado</span><strong>${formatoCOP(impuestos.impuestoRecaudado)}</strong><small>${impuestos.facturasConImpuesto} factura(s) con impuesto</small></article>
+      <article class="cuadre-card"><span>Impuestos pagados</span><strong class="text-success">${formatoCOP(impuestos.impuestoPagado)}</strong><small>Egresos en Pago de impuestos</small></article>
+    </div>
   </section>
   <section class="panel mb-4">
     <div class="panel-heading"><div><h3>Cuadre por método de pago</h3><p>Desglose de ingresos, egresos y saldo neto en caja</p></div></div>
@@ -356,15 +397,16 @@ export function vistaContabilidad(estado) {
   <section class="panel">${filtrados.length ? `<div class="table-responsive"><table class="table table-app align-middle"><thead><tr><th>Fecha</th><th>Tipo</th><th>Categoría y concepto</th><th>Método</th><th class="text-end">Monto</th><th class="text-end">Acciones</th></tr></thead><tbody>${filtrados.map((m) => `<tr><td>${fecha(m.fecha || m.creado_en)}</td><td><span class="state-pill ${m.tipo === 'egreso' ? 'inactive' : ''}">${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}</span></td><td><strong>${escapar(m.concepto)}</strong><small class="d-block text-secondary">${escapar(m.categoria)}${m.referencia ? ` · Ref. ${escapar(m.referencia)}` : ''}</small></td><td>${escapar(etiquetaMetodoPago(m.metodo_pago))}</td><td class="text-end amount ${m.tipo === 'ingreso' ? 'text-success' : 'text-danger'}">${m.tipo === 'ingreso' ? '+' : '-'}${formatoCOP(m.monto)}</td><td class="text-end"><button class="btn btn-sm btn-light text-danger" data-action="eliminar-movimiento" data-id="${m.id}" aria-label="Eliminar ${escapar(m.concepto)}"><i class="bi bi-trash3"></i></button></td></tr>`).join('')}</tbody></table></div>` : estadoVacio('journal-check', 'Sin movimientos contables', 'Al facturar en el POS se registran ingresos automáticamente, o agregue ingresos/gastos manuales.', estado.sqlPendiente ? '' : 'data-action="nuevo-movimiento"', 'Registrar movimiento')}</section>`;
 }
 
-export function formularioMovimiento() {
+export function formularioMovimiento(inicial = {}) {
   const categorias = [...new Set([...CATEGORIAS_CONTABLES.ingreso, ...CATEGORIAS_CONTABLES.egreso])];
+  const tipo = inicial.tipo === 'ingreso' ? 'ingreso' : 'egreso';
   return `<form data-form="movimiento" novalidate>
     <div class="row g-3">
-      <div class="col-md-6"><label for="mov-tipo" class="form-label">Tipo</label><select class="form-select" id="mov-tipo" name="tipo" required><option value="egreso">Egreso (gasto / compra)</option><option value="ingreso">Ingreso adicional</option></select></div>
+      <div class="col-md-6"><label for="mov-tipo" class="form-label">Tipo</label><select class="form-select" id="mov-tipo" name="tipo" required><option value="egreso" ${tipo === 'egreso' ? 'selected' : ''}>Egreso (gasto / compra)</option><option value="ingreso" ${tipo === 'ingreso' ? 'selected' : ''}>Ingreso adicional</option></select></div>
       <div class="col-md-6"><label for="mov-metodo" class="form-label">Método de pago</label><select class="form-select" id="mov-metodo" name="metodo_pago" required>${METODOS_PAGO.map((m) => `<option value="${m.id}">${escapar(m.etiqueta)}</option>`).join('')}</select></div>
-      <div class="col-md-6"><label for="mov-categoria" class="form-label">Categoría contable</label><input class="form-control" id="mov-categoria" name="categoria" list="lista-cat-contable" minlength="2" maxlength="60" required placeholder="Ej. Insumos y cocina"><datalist id="lista-cat-contable">${categorias.map((c) => `<option value="${escapar(c)}">`).join('')}</datalist></div>
-      <div class="col-md-6"><label for="mov-monto" class="form-label">Monto COP</label><input class="form-control" id="mov-monto" name="monto" type="number" min="1" step="0.01" required placeholder="50000"></div>
-      <div class="col-12"><label for="mov-concepto" class="form-label">Concepto</label><input class="form-control" id="mov-concepto" name="concepto" minlength="2" maxlength="120" required placeholder="Ej. Compra de verduras y proteínas"></div>
+      <div class="col-md-6"><label for="mov-categoria" class="form-label">Categoría contable</label><input class="form-control" id="mov-categoria" name="categoria" list="lista-cat-contable" minlength="2" maxlength="60" value="${escapar(inicial.categoria)}" required placeholder="Ej. Insumos y cocina"><datalist id="lista-cat-contable">${categorias.map((c) => `<option value="${escapar(c)}">`).join('')}</datalist></div>
+      <div class="col-md-6"><label for="mov-monto" class="form-label">Monto COP</label><input class="form-control" id="mov-monto" name="monto" type="number" min="1" step="0.01" value="${inicial.monto ?? ''}" required placeholder="50000"></div>
+      <div class="col-12"><label for="mov-concepto" class="form-label">Concepto</label><input class="form-control" id="mov-concepto" name="concepto" minlength="2" maxlength="120" value="${escapar(inicial.concepto)}" required placeholder="Ej. Compra de verduras y proteínas"></div>
       <div class="col-md-6"><label for="mov-referencia" class="form-label">Referencia / Soporte</label><input class="form-control" id="mov-referencia" name="referencia" maxlength="60" placeholder="Opcional: Recibo #12"></div>
       <div class="col-md-6"><label for="mov-notas" class="form-label">Notas</label><input class="form-control" id="mov-notas" name="notas" maxlength="240" placeholder="Detalle adicional"></div>
     </div>

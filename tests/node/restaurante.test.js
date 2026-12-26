@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  calcularImpuestosPorPagar,
   calcularMetricasVentas,
   calcularResumenContable,
   comandaACarrito,
@@ -10,6 +11,7 @@ import {
   prepararMovimientoContable,
   productosBajoStock,
   productosMasVendidos,
+  reportePagosFacturas,
   resumenMesas,
   siguienteEstadoComanda,
 } from '../../src/lib/restaurante.js';
@@ -123,4 +125,46 @@ test('calcula resumen contable y valida movimientos', () => {
 
   const csv = generarCSVContabilidad([{ fecha: '2026-12-01', ...mov }]);
   assert.equal(csv.split('\n').length, 2);
+});
+
+test('calcula impuestos por pagar frente a egresos registrados', () => {
+  const impuestos = calcularImpuestosPorPagar(
+    [
+      { numero: 1, impuesto: 8000 },
+      { numero: 2, impuesto: 4000 },
+      { numero: 3, impuesto: 0 },
+    ],
+    [
+      { tipo: 'egreso', categoria: 'Insumos y cocina', monto: 20000 },
+      { tipo: 'egreso', categoria: 'Pago de impuestos', monto: 5000 },
+    ],
+  );
+  assert.deepEqual(impuestos, {
+    impuestoRecaudado: 12000,
+    impuestoPagado: 5000,
+    impuestoPorPagar: 7000,
+    facturasConImpuesto: 2,
+  });
+});
+
+test('genera reporte de formas de pago y pagadores por número de factura', () => {
+  const facturas = [
+    { id: 'f1', numero: 101, creado_en: '2026-12-25', cliente_nombre: 'Laura Gómez', cliente_documento: '1030', metodo_pago: 'wompi', referencia_pago: 'WP-99', impuesto: 1600, total: 21600 },
+    { id: 'f2', numero: 102, creado_en: '2026-12-25', cliente_nombre: 'Pedro Ruiz', cliente_documento: '9988', metodo_pago: 'efectivo', referencia_pago: null, impuesto: 800, total: 10800 },
+  ];
+
+  const todos = reportePagosFacturas(facturas, 'todos', '');
+  assert.equal(todos.registros.length, 2);
+  const wompi = todos.resumenPorMetodo.find((m) => m.id === 'wompi');
+  assert.equal(wompi.cantidad, 1);
+  assert.equal(wompi.total, 21600);
+
+  const filtradoPorNumero = reportePagosFacturas(facturas, 'wompi', '101');
+  assert.equal(filtradoPorNumero.registros.length, 1);
+  assert.equal(filtradoPorNumero.registros[0].cliente_nombre, 'Laura Gómez');
+  assert.equal(filtradoPorNumero.registros[0].referencia_pago, 'WP-99');
+
+  const csv = generarCSVFacturas(facturas);
+  assert.match(csv.split('\n')[0], /MetodoPago,Referencia/);
+  assert.match(csv.split('\n')[1], /"Wompi","WP-99"/);
 });

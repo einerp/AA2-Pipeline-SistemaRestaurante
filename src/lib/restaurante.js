@@ -178,12 +178,14 @@ function escaparCeldaCSV(valor) {
 
 export function generarCSVFacturas(facturas) {
   if (!Array.isArray(facturas)) throw new TypeError('Las facturas deben ser una lista.');
-  const encabezado = ['Numero', 'Fecha', 'Cliente', 'Documento', 'Subtotal', 'IVA', 'Total'].join(',');
+  const encabezado = ['Numero', 'Fecha', 'Cliente', 'Documento', 'MetodoPago', 'Referencia', 'Subtotal', 'IVA', 'Total'].join(',');
   const filas = facturas.map((f) => [
     f.numero,
     f.creado_en,
     f.cliente_nombre,
     f.cliente_documento,
+    etiquetaMetodoPago(f.metodo_pago || 'efectivo'),
+    f.referencia_pago || '',
     redondear(f.subtotal),
     redondear(f.impuesto),
     redondear(f.total),
@@ -191,10 +193,78 @@ export function generarCSVFacturas(facturas) {
   return [encabezado, ...filas].join('\n');
 }
 
+export function reportePagosFacturas(facturas = [], filtroMetodo = 'todos', busqueda = '') {
+  if (!Array.isArray(facturas)) throw new TypeError('Las facturas deben ser una lista.');
+  const mapaMetodos = new Map(
+    METODOS_PAGO.map((m) => [m.id, { id: m.id, etiqueta: m.etiqueta, cantidad: 0, total: 0 }]),
+  );
+
+  for (const f of facturas) {
+    const clave = mapaMetodos.has(f.metodo_pago) ? f.metodo_pago : (f.metodo_pago ? 'otro' : 'efectivo');
+    const fila = mapaMetodos.get(clave);
+    fila.cantidad += 1;
+    fila.total = redondear(fila.total + (Number(f.total) || 0));
+  }
+
+  const query = String(busqueda || '').trim().toLowerCase();
+  const registros = facturas
+    .filter((f) => {
+      const metodo = mapaMetodos.has(f.metodo_pago) ? f.metodo_pago : (f.metodo_pago ? 'otro' : 'efectivo');
+      const coincideMetodo = !filtroMetodo || filtroMetodo === 'todos' || metodo === filtroMetodo;
+      if (!coincideMetodo) return false;
+      if (!query) return true;
+      const texto = `${f.numero ?? ''} ${f.cliente_nombre || ''} ${f.cliente_documento || ''} ${f.referencia_pago || ''}`.toLowerCase();
+      return texto.includes(query);
+    })
+    .map((f) => {
+      const metodoId = mapaMetodos.has(f.metodo_pago) ? f.metodo_pago : (f.metodo_pago ? 'otro' : 'efectivo');
+      return {
+        id: f.id,
+        numero: f.numero,
+        creado_en: f.creado_en,
+        cliente_nombre: f.cliente_nombre || 'Consumidor final',
+        cliente_documento: f.cliente_documento || '222222222222',
+        metodo_pago: metodoId,
+        metodo_etiqueta: etiquetaMetodoPago(metodoId),
+        referencia_pago: f.referencia_pago || '',
+        impuesto: redondear(f.impuesto || 0),
+        total: redondear(f.total || 0),
+      };
+    });
+
+  return {
+    resumenPorMetodo: [...mapaMetodos.values()],
+    registros,
+  };
+}
+
 export const CATEGORIAS_CONTABLES = {
   ingreso: ['Ventas POS', 'Propinas', 'Domicilios', 'Eventos / Reservas', 'Aportes', 'Otros ingresos'],
-  egreso: ['Insumos y cocina', 'Nómina', 'Arriendo', 'Servicios públicos', 'Mantenimiento', 'Otros gastos'],
+  egreso: ['Insumos y cocina', 'Nómina', 'Pago de impuestos', 'Arriendo', 'Servicios públicos', 'Mantenimiento', 'Otros gastos'],
 };
+
+export function calcularImpuestosPorPagar(facturas = [], movimientos = []) {
+  if (!Array.isArray(facturas)) throw new TypeError('Las facturas deben ser una lista.');
+  if (!Array.isArray(movimientos)) throw new TypeError('Los movimientos deben ser una lista.');
+
+  const impuestoRecaudado = redondear(
+    facturas.reduce((suma, f) => suma + (Number(f.impuesto) || 0), 0),
+  );
+  const facturasConImpuesto = facturas.filter((f) => Number(f.impuesto) > 0).length;
+  const impuestoPagado = redondear(
+    movimientos
+      .filter((m) => m.tipo === 'egreso' && /impuesto/i.test(String(m.categoria || '')))
+      .reduce((suma, m) => suma + (Number(m.monto) || 0), 0),
+  );
+  const impuestoPorPagar = redondear(Math.max(0, impuestoRecaudado - impuestoPagado));
+
+  return {
+    impuestoRecaudado,
+    impuestoPagado,
+    impuestoPorPagar,
+    facturasConImpuesto,
+  };
+}
 
 export function calcularResumenContable(movimientos) {
   if (!Array.isArray(movimientos)) throw new TypeError('Los movimientos deben ser una lista.');

@@ -76,6 +76,8 @@ const estado = {
   filtroMesero: 'todos',
   filtroComision: 'todas',
   filtroContabilidad: 'todos',
+  filtroReporteMetodo: 'todos',
+  busquedaReporteFactura: '',
   comandaActivaId: null,
   mesaPosId: '',
   meseroPosId: '',
@@ -1054,7 +1056,16 @@ document.addEventListener('click', async (event) => {
       notificar('Libro contable CSV descargado.');
     }
     if (action === 'nuevo-movimiento') abrirModal('Registrar movimiento contable', formularioMovimiento());
+    if (action === 'nuevo-pago-impuesto') {
+      abrirModal('Registrar pago de impuestos', formularioMovimiento({
+        tipo: 'egreso',
+        categoria: 'Pago de impuestos',
+        concepto: 'Liquidación de impuestos recaudados',
+        monto: Number(boton.dataset.monto) || '',
+      }));
+    }
     if (action === 'filtrar-movimiento') { estado.filtroContabilidad = id; renderVista(); }
+    if (action === 'filtrar-reporte-metodo') { estado.filtroReporteMetodo = id; renderVista(); }
     if (action === 'eliminar-movimiento') {
       const mov = estado.movimientos.find((m) => m.id === id);
       abrirModalConfirmacion({
@@ -1216,6 +1227,14 @@ document.addEventListener('input', (event) => {
     const posicion = event.target.selectionStart;
     renderVista();
     const input = document.querySelector('#buscar-catalogo');
+    input.focus();
+    input.setSelectionRange(posicion, posicion);
+  }
+  if (event.target.id === 'buscar-reporte-factura') {
+    estado.busquedaReporteFactura = event.target.value;
+    const posicion = event.target.selectionStart;
+    renderVista();
+    const input = document.querySelector('#buscar-reporte-factura');
     input.focus();
     input.setSelectionRange(posicion, posicion);
   }
